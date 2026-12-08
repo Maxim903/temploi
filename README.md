@@ -15,7 +15,7 @@ Application Next.js prête à être déployée sur **Vercel**.
                                                                 (1 ligne = 1 offre vue)
                                                                             │ insertion
                                                                             ▼
-                                              BigQuery (US) google_jobs.sightings ─▶ vues v_sightings, v_offers
+                                              BigQuery (US) temploi_google_jobs.sightings ─▶ vues v_sightings, v_offers
                                                                             │
                                                                             ▼
                                                      Tableau de bord, page Offres, export CSV
@@ -34,7 +34,7 @@ Application Next.js prête à être déployée sur **Vercel**.
      `gs://$GCS_BUCKET/$GCS_PREFIX/task_get/AAAA-MM-JJ/campaign-<id>/<task_id>.json` ;
    - les éléments `google_jobs_item` sont aplatis (1 ligne par offre, salaire normalisé en annuel)
      dans `…/items/AAAA-MM-JJ/campaign-<id>/<task_id>.ndjson` ;
-   - ces lignes sont insérées dans BigQuery (`<projet>.google_jobs.sightings`).
+   - ces lignes sont insérées dans BigQuery (`<projet>.temploi_google_jobs.sightings`).
 
    La collecte est déclenchée par : le **pingback** DataForSEO (`APP_URL` doit être défini — quasi temps réel),
    le bouton **« Collecter »** de la console, le **cron Vercel**, ou `npm run jobs -- sync|wait`.
@@ -83,7 +83,7 @@ Copiez `.env.example` en `.env.local` et remplissez :
 | `DATABASE_URL` | Postgres (Neon via le Marketplace Vercel, Supabase…). Les tables sont créées automatiquement. |
 | `GCS_BUCKET`, `GCS_PREFIX` | Bucket et préfixe de dépôt des réponses |
 | `GCP_SERVICE_ACCOUNT_KEY` | Clé JSON d'un compte de service (brute ou **base64**). Sans cette variable, les Application Default Credentials sont utilisées (pratique en local avec `gcloud auth application-default login`). |
-| `BQ_PROJECT_ID`, `BQ_DATASET`, `BQ_LOCATION` | Projet (défaut : celui de la clé), dataset (`google_jobs`), région (`US`) |
+| `BQ_PROJECT_ID`, `BQ_DATASET`, `BQ_LOCATION` | Projet (défaut : celui de la clé), dataset (`temploi_google_jobs`), région (`US`) |
 | `ADMIN_PASSWORD`, `SESSION_SECRET` | Protection de la console (la console refuse de s'ouvrir sans `ADMIN_PASSWORD`) |
 | `APP_URL`, `PINGBACK_SECRET` | URL publique + secret pour le pingback DataForSEO |
 | `CRON_SECRET` | Secret envoyé par Vercel Cron (`Authorization: Bearer …`) |

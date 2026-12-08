@@ -47,11 +47,14 @@ export interface Analytics {
 
 const LIFETIME_BUCKETS = ["1 jour", "2–3 jours", "4–7 jours", "8–14 jours", "15–30 jours", "> 30 jours"];
 
-async function fetchAnalytics(campaignId: number, days: number): Promise<Analytics> {
-  const params = { campaign: campaignId, days };
-
-  const kpiQ = query<Kpi>(
-    `WITH ${base()}
+/** SQL du tableau de bord (paramètres : @campaign INT64, 0 = toutes ; @days INT64). */
+export function analyticsSql() {
+  const top = (dim: string, expr: string, from = "a") => `
+    SELECT '${dim}' AS dim, label, value FROM (
+      SELECT IFNULL(NULLIF(TRIM(${expr}), ''), '(non renseigné)') AS label, COUNT(DISTINCT job_id) AS value
+      FROM ${from} GROUP BY 1 ORDER BY value DESC, label LIMIT 10)`;
+  return {
+    kpi: `WITH ${base()}
      SELECT
        COUNT(*) AS total,
        COUNTIF(first_seen >= p.start) AS new_period,
@@ -63,11 +66,7 @@ async function fetchAnalytics(campaignId: number, days: number): Promise<Analyti
          (l.salary_annual_min + l.salary_annual_max) / 2, NULL), 2 IGNORE NULLS)[SAFE_OFFSET(1)] AS median_salary,
        SAFE_DIVIDE(COUNTIF(last_seen >= p.start AND l.salary_annual_min IS NOT NULL), COUNTIF(last_seen >= p.start)) AS salary_share
      FROM o CROSS JOIN p`,
-    params,
-  );
-
-  const dailyQ = query<{ day: string; seen_count: number; new_count: number }>(
-    `WITH ${base()},
+    daily: `WITH ${base()},
      cal AS (SELECT dt FROM UNNEST(GENERATE_DATE_ARRAY(
        DATE_SUB(CURRENT_DATE('Europe/Paris'), INTERVAL (@days - 1) DAY), CURRENT_DATE('Europe/Paris'))) AS dt),
      seen_d AS (SELECT DATE(collected_at, 'Europe/Paris') AS dt, COUNT(DISTINCT job_id) AS n FROM s GROUP BY 1),
@@ -75,15 +74,7 @@ async function fetchAnalytics(campaignId: number, days: number): Promise<Analyti
      SELECT FORMAT_DATE('%F', cal.dt) AS day, IFNULL(seen_d.n, 0) AS seen_count, IFNULL(new_d.n, 0) AS new_count
      FROM cal LEFT JOIN seen_d USING (dt) LEFT JOIN new_d USING (dt)
      ORDER BY day`,
-    params,
-  );
-
-  const top = (dim: string, expr: string, from = "a") => `
-    SELECT '${dim}' AS dim, label, value FROM (
-      SELECT IFNULL(NULLIF(TRIM(${expr}), ''), '(non renseigné)') AS label, COUNT(DISTINCT job_id) AS value
-      FROM ${from} GROUP BY 1 ORDER BY value DESC, label LIMIT 10)`;
-  const topsQ = query<Count & { dim: keyof Analytics["tops"] }>(
-    `WITH ${base()},
+    tops: `WITH ${base()},
      a AS (SELECT o.* FROM o CROSS JOIN p WHERE last_seen >= p.start),
      sp AS (SELECT s.* FROM s CROSS JOIN p WHERE collected_at >= p.start)
      ${[
@@ -93,21 +84,13 @@ async function fetchAnalytics(campaignId: number, days: number): Promise<Analyti
        top("contract", "l.contract_type"),
        top("keyword", "keyword", "sp"),
      ].join(" UNION ALL ")}`,
-    params,
-  );
-
-  const salaryQ = query<{ k: number; value: number }>(
-    `WITH ${base()}
+    salary: `WITH ${base()}
      SELECT CAST(LEAST(GREATEST(FLOOR((l.salary_annual_min + l.salary_annual_max) / 2 / 5000) * 5, 15), 100) AS INT64) AS k,
        COUNT(*) AS value
      FROM o CROSS JOIN p
      WHERE last_seen >= p.start AND l.salary_currency = 'EUR' AND l.salary_annual_min IS NOT NULL
      GROUP BY k ORDER BY k`,
-    params,
-  );
-
-  const lifetimeQ = query<Count>(
-    `WITH ${base()}
+    lifetime: `WITH ${base()}
      SELECT CASE
          WHEN n <= 1 THEN '${LIFETIME_BUCKETS[0]}' WHEN n <= 3 THEN '${LIFETIME_BUCKETS[1]}'
          WHEN n <= 7 THEN '${LIFETIME_BUCKETS[2]}' WHEN n <= 14 THEN '${LIFETIME_BUCKETS[3]}'
@@ -117,8 +100,17 @@ async function fetchAnalytics(campaignId: number, days: number): Promise<Analyti
        SELECT DATE_DIFF(DATE(last_seen), DATE(first_seen), DAY) + 1 AS n
        FROM o CROSS JOIN p WHERE first_seen >= p.start
      ) GROUP BY label`,
-    params,
-  );
+  };
+}
+
+async function fetchAnalytics(campaignId: number, days: number): Promise<Analytics> {
+  const params = { campaign: campaignId, days };
+  const q = analyticsSql();
+  const kpiQ = query<Kpi>(q.kpi, params);
+  const dailyQ = query<{ day: string; seen_count: number; new_count: number }>(q.daily, params);
+  const topsQ = query<Count & { dim: keyof Analytics["tops"] }>(q.tops, params);
+  const salaryQ = query<{ k: number; value: number }>(q.salary, params);
+  const lifetimeQ = query<Count>(q.lifetime, params);
 
   const [[kpi], daily, tops, salaryRows, lifetimeRows] = await Promise.all([kpiQ, dailyQ, topsQ, salaryQ, lifetimeQ]);
 

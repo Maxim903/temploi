@@ -25,7 +25,7 @@ export function location(): string {
 }
 
 export function datasetId(): string {
-  return process.env.BQ_DATASET || "google_jobs";
+  return process.env.BQ_DATASET || "temploi_google_jobs";
 }
 
 /** Référence complète `projet.dataset.objet` (échappée) pour le SQL. */
@@ -69,14 +69,15 @@ export const SIGHTINGS_SCHEMA: TableField[] = [
 
 export type SightingRow = Record<string, string | number | null>;
 
-function viewsSql(): string[] {
+export function viewsSql(replace = true): string[] {
   const s = ref("sightings");
+  const create = replace ? "CREATE OR REPLACE VIEW" : "CREATE VIEW IF NOT EXISTS";
   return [
-    `CREATE OR REPLACE VIEW ${ref("v_sightings")} AS
+    `${create} ${ref("v_sightings")} AS
      SELECT * EXCEPT(rn) FROM (
        SELECT *, ROW_NUMBER() OVER (PARTITION BY task_id, job_id ORDER BY collected_at) AS rn FROM ${s}
      ) WHERE rn = 1`,
-    `CREATE OR REPLACE VIEW ${ref("v_offers")} AS
+    `${create} ${ref("v_offers")} AS
      WITH agg AS (
        SELECT job_id,
          ARRAY_AGG(STRUCT(title, employer_name, employer_url, employer_image_url, location, source_name, source_url,
@@ -94,6 +95,22 @@ function viewsSql(): string[] {
      )
      SELECT job_id, latest.*, first_seen_at, last_seen_at, sightings, days_seen, best_rank, keywords, campaign_ids
      FROM agg`,
+  ];
+}
+
+/** DDL équivalent (dataset + table), pour une création manuelle ou documentée. */
+export function setupDdl(): string[] {
+  const cols = SIGHTINGS_SCHEMA.map(
+    (f) =>
+      `  ${f.name} ${f.type}${f.mode === "REQUIRED" ? " NOT NULL" : ""}${
+        f.description ? ` OPTIONS (description = ${JSON.stringify(f.description)})` : ""
+      }`,
+  ).join(",\n");
+  const project = gcpClientOptions().projectId;
+  return [
+    `CREATE SCHEMA IF NOT EXISTS \`${project}.${datasetId()}\` OPTIONS (location = '${location()}', description = 'Temploi — offres Google Jobs collectées via DataForSEO')`,
+    `CREATE TABLE IF NOT EXISTS ${ref("sightings")} (\n${cols}\n)\nPARTITION BY DATE(collected_at)\nCLUSTER BY campaign_id, job_id\nOPTIONS (description = 'Offres Google Jobs (DataForSEO) — une ligne par offre et par collecte')`,
+    ...viewsSql(),
   ];
 }
 
@@ -115,7 +132,9 @@ export function ensureBigQuery(force = false): Promise<void> {
           description: "Offres Google Jobs (DataForSEO) — une ligne par offre et par collecte",
         });
       }
-      for (const q of viewsSql()) await bq().query({ query: q, location: location() });
+      // vues : recréées seulement en mode "force" (bq-setup, vérification), sinon créées si absentes
+      const [vExists] = await ds.table("v_offers").exists();
+      if (force || !vExists) for (const q of viewsSql(force)) await bq().query({ query: q, location: location() });
     })().catch((e) => {
       g.__bqReady = undefined;
       throw e;

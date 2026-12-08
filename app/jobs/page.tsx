@@ -1,28 +1,34 @@
 import Link from "next/link";
 import { fmtDate } from "@/components/Flash";
+import { listSources, searchOffers } from "@/lib/analytics";
 import { listCampaigns } from "@/lib/jobs";
-import { listSources, searchJobs } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
 const PAGE = 50;
+const k = (v: number | null) => (v ? `${Math.round(v / 1000)} k` : "");
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
   const filters = {
-    q: sp.q || undefined,
-    campaignId: sp.campaign ? Number(sp.campaign) : null,
-    source: sp.source || undefined,
-    since: sp.since ? Number(sp.since) : undefined,
+    q: sp.q || "",
+    campaignId: sp.campaign ? Number(sp.campaign) : 0,
+    source: sp.source || "",
+    since: sp.since ? Number(sp.since) : 0,
   };
-  const [{ rows, total }, campaigns, sources] = await Promise.all([
-    searchJobs(filters, PAGE, (page - 1) * PAGE),
-    listCampaigns(),
-    listSources(),
-  ]);
+  const campaigns = await listCampaigns();
+  let data: Awaited<ReturnType<typeof searchOffers>> = { rows: [], total: 0 };
+  let sources: string[] = [];
+  let error: string | null = null;
+  try {
+    [data, sources] = await Promise.all([searchOffers(filters, PAGE, (page - 1) * PAGE), listSources()]);
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  const { rows, total } = data;
   const qs = (extra: Record<string, string | number>) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ ...sp, ...extra })) if (v !== "" && v !== undefined) p.set(k, String(v));
+    for (const [key, v] of Object.entries({ ...sp, ...extra })) if (v !== "" && v !== undefined) p.set(key, String(v));
     return `?${p}`;
   };
   const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -35,6 +41,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           Export CSV
         </a>
       </div>
+      {error && <div className="flash flash-err">⚠ BigQuery : {error}</div>}
       <form className="filters card">
         <input name="q" defaultValue={sp.q} placeholder="Titre, employeur, lieu…" />
         <select name="campaign" defaultValue={sp.campaign ?? ""}>
@@ -74,7 +81,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
               <th>Source</th>
               <th>Publiée</th>
               <th>1ʳᵉ détection</th>
-              <th className="num">Vue</th>
+              <th className="num">Jours vue</th>
+              <th className="num">Rang</th>
             </tr>
           </thead>
           <tbody>
@@ -93,16 +101,25 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 <td>{j.employer_name}</td>
                 <td>{j.location}</td>
                 <td>{j.contract_type}</td>
-                <td>{j.salary}</td>
+                <td>
+                  {j.salary}
+                  {j.salary_annual_min && (
+                    <div className="muted small">
+                      ≈ {k(j.salary_annual_min)}
+                      {j.salary_annual_max !== j.salary_annual_min && `–${k(j.salary_annual_max)}`} / an
+                    </div>
+                  )}
+                </td>
                 <td>{j.source_name}</td>
                 <td>{j.time_ago}</td>
                 <td>{fmtDate(j.first_seen_at)}</td>
-                <td className="num">{j.seen_count}×</td>
+                <td className="num">{j.days_seen}</td>
+                <td className="num">{j.best_rank ?? ""}</td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="muted">
+                <td colSpan={10} className="muted">
                   Aucune offre
                 </td>
               </tr>

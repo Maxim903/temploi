@@ -10,11 +10,14 @@ import {
   STATUS_IN_QUEUE,
   STATUS_OK,
   STATUS_TASK_CREATED,
+  type DfsResponse,
   type EmploymentType,
-  type GoogleJobsItem,
+  type GoogleJobsResult,
   type GoogleJobsTaskInput,
 } from "./dataforseo";
-import { putJson, taskGetPath, taskPostPath } from "./storage";
+import { bigqueryEnabled, insertSightings, loadFromGcs, type SightingRow } from "./bigquery";
+import { parseSalary } from "./salary";
+import { itemsPath, itemsWildcardUri, putJson, putNdjson, readJson, taskGetPath, taskPostPath } from "./storage";
 import { SCHEDULE_INTERVAL_HOURS, type Campaign, type CampaignInput } from "./types";
 
 const MAX_TASK_ATTEMPTS = 50;
@@ -187,11 +190,69 @@ function parseTimestamp(v: unknown): Date | null {
 
 export type CollectStatus = "done" | "pending" | "error";
 
-/** Récupère une tâche, dépose la réponse brute dans GCS et indexe les offres. */
+interface TaskContext {
+  id: string;
+  run_id: number;
+  campaign_id: number | null;
+  campaign_name: string | null;
+  status: string;
+  attempts: number;
+}
+
+/** Transforme une réponse task_get en lignes BigQuery (1 ligne = 1 offre vue). */
+export function buildSightingRows(
+  res: DfsResponse<GoogleJobsResult>,
+  ctx: { taskId: string; runId: number | null; campaignId: number | null; campaignName: string | null; rawUri: string | null },
+): SightingRow[] {
+  const t = res.tasks?.[0];
+  const result = t?.result?.[0];
+  const data = (t?.data ?? {}) as { keyword?: string; location_name?: string; location_code?: number; language_code?: string };
+  const collectedAt = parseTimestamp(result?.datetime)?.toISOString() ?? new Date().toISOString();
+  const keyword = result?.keyword ?? data.keyword ?? null;
+  const rows: SightingRow[] = [];
+  for (const it of result?.items ?? []) {
+    if (!it || it.type !== "google_jobs_item") continue;
+    const jobId = it.job_id || `${it.title ?? ""}|${it.employer_name ?? ""}|${it.location ?? ""}`;
+    if (!jobId.replace(/\|/g, "")) continue;
+    rows.push({
+      collected_at: collectedAt,
+      task_id: ctx.taskId,
+      run_id: ctx.runId,
+      campaign_id: ctx.campaignId,
+      campaign_name: ctx.campaignName,
+      keyword,
+      location_requested: data.location_name ?? (data.location_code ? String(data.location_code) : null),
+      language_code: data.language_code ?? result?.language_code ?? null,
+      job_id: jobId,
+      rank_group: it.rank_group ?? null,
+      rank_absolute: it.rank_absolute ?? null,
+      title: it.title ?? null,
+      employer_name: it.employer_name ?? null,
+      employer_url: it.employer_url ?? null,
+      employer_image_url: it.employer_image_url ?? null,
+      location: it.location ?? null,
+      source_name: it.source_name ?? null,
+      source_url: it.source_url ?? null,
+      salary: it.salary ?? null,
+      ...parseSalary(it.salary),
+      contract_type: it.contract_type ?? null,
+      time_ago: it.time_ago ?? null,
+      posted_at: parseTimestamp(it.timestamp)?.toISOString() ?? null,
+      raw_uri: ctx.rawUri,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Récupère une tâche, dépose la réponse brute + le NDJSON des offres dans GCS,
+ * puis insère les offres dans BigQuery. En cas d'échec, la tâche reste en attente et sera retentée.
+ */
 export async function collectTask(taskId: string): Promise<{ status: CollectStatus; items: number; message: string }> {
   const sql = await db();
-  const [task] = await sql<{ id: string; run_id: number; campaign_id: number | null; status: string; attempts: number }[]>`
-    SELECT id, run_id, campaign_id, status, attempts FROM tasks WHERE id = ${taskId}`;
+  const [task] = await sql<TaskContext[]>`
+    SELECT t.id, t.run_id, t.campaign_id, c.name AS campaign_name, t.status, t.attempts
+    FROM tasks t LEFT JOIN campaigns c ON c.id = t.campaign_id WHERE t.id = ${taskId}`;
   if (!task) return { status: "error", items: 0, message: "Tâche inconnue" };
   if (task.status === "done") return { status: "done", items: 0, message: "Déjà collectée" };
 
@@ -219,43 +280,43 @@ export async function collectTask(taskId: string): Promise<{ status: CollectStat
     return { status: "error", items: 0, message: `${t.status_code} ${t.status_message}` };
   }
 
-  // 1) Dépôt brut dans le bucket (la réponse est la source de vérité)
-  const gcsUri = await putJson(taskGetPath(task.campaign_id, taskId), res);
+  try {
+    // 1) Réponse brute dans le bucket (source de vérité)
+    const rawUri = await putJson(taskGetPath(task.campaign_id, taskId), res);
+    // 2) NDJSON aplati dans le bucket (format de chargement BigQuery)
+    const rows = buildSightingRows(res, {
+      taskId,
+      runId: task.run_id,
+      campaignId: task.campaign_id,
+      campaignName: task.campaign_name,
+      rawUri,
+    });
+    const itemsUri = await putNdjson(itemsPath(task.campaign_id, taskId), rows);
+    // 3) Insertion BigQuery
+    const bqRows = bigqueryEnabled() ? await insertSightings(rows) : 0;
 
-  // 2) Indexation des offres pour le tableau de bord
-  const result = t.result?.[0];
-  const keyword = result?.keyword ?? String((t.data as { keyword?: string } | undefined)?.keyword ?? "");
-  const items = (result?.items ?? []).filter((i): i is GoogleJobsItem => Boolean(i) && i.type === "google_jobs_item");
-
-  let n = 0;
-  for (const it of items) {
-    const jobId = it.job_id || `${it.title ?? ""}|${it.employer_name ?? ""}|${it.location ?? ""}`;
-    if (!jobId.replace(/\|/g, "")) continue;
-    n++;
     await sql`
-      INSERT INTO jobs (job_id, title, employer_name, employer_url, employer_image_url, location, source_name,
-        source_url, salary, contract_type, time_ago, posted_at, keyword, campaign_id, last_task_id, raw)
-      VALUES (${jobId}, ${it.title ?? null}, ${it.employer_name ?? null}, ${it.employer_url ?? null},
-        ${it.employer_image_url ?? null}, ${it.location ?? null}, ${it.source_name ?? null}, ${it.source_url ?? null},
-        ${it.salary ?? null}, ${it.contract_type ?? null}, ${it.time_ago ?? null}, ${parseTimestamp(it.timestamp)},
-        ${keyword}, ${task.campaign_id}, ${taskId}, ${sql.json(it as never)})
-      ON CONFLICT (job_id) DO UPDATE SET
-        title = EXCLUDED.title, employer_name = EXCLUDED.employer_name, employer_url = EXCLUDED.employer_url,
-        employer_image_url = EXCLUDED.employer_image_url, location = EXCLUDED.location,
-        source_name = EXCLUDED.source_name, source_url = EXCLUDED.source_url, salary = EXCLUDED.salary,
-        contract_type = EXCLUDED.contract_type, time_ago = EXCLUDED.time_ago,
-        posted_at = COALESCE(EXCLUDED.posted_at, jobs.posted_at), last_task_id = EXCLUDED.last_task_id,
-        raw = EXCLUDED.raw,
-        seen_count = jobs.seen_count + CASE WHEN jobs.last_task_id = EXCLUDED.last_task_id THEN 0 ELSE 1 END,
-        last_seen_at = now()`;
+      UPDATE tasks SET status = 'done', status_code = ${t.status_code}, status_message = ${t.status_message},
+        items_count = ${rows.length}, gcs_uri = ${rawUri}, items_uri = ${itemsUri}, bq_rows = ${bqRows},
+        completed_at = now(), attempts = attempts + 1
+      WHERE id = ${taskId}`;
+    await refreshRunStatus(task.run_id);
+    return {
+      status: "done",
+      items: rows.length,
+      message: `${rows.length} offre(s)${rawUri ? ` · ${rawUri}` : ""}${bqRows ? ` · ${bqRows} ligne(s) BigQuery` : ""}`,
+    };
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 500);
+    const attempts = task.attempts + 1;
+    const giveUp = attempts >= MAX_TASK_ATTEMPTS;
+    await sql`
+      UPDATE tasks SET attempts = ${attempts}, status_message = ${"Dépôt échoué : " + msg},
+        status = ${giveUp ? "error" : "pending"}
+      WHERE id = ${taskId}`;
+    if (giveUp) await refreshRunStatus(task.run_id);
+    throw e;
   }
-
-  await sql`
-    UPDATE tasks SET status = 'done', status_code = ${t.status_code}, status_message = ${t.status_message},
-      items_count = ${n}, gcs_uri = ${gcsUri}, completed_at = now(), attempts = attempts + 1
-    WHERE id = ${taskId}`;
-  await refreshRunStatus(task.run_id);
-  return { status: "done", items: n, message: gcsUri ? `Déposé dans ${gcsUri}` : "OK (GCS non configuré)" };
 }
 
 async function refreshRunStatus(runId: number) {
@@ -298,4 +359,35 @@ export async function syncPendingTasks(limit = 40, deadlineMs = 50_000) {
     }
   }
   return summary;
+}
+
+/**
+ * Rattrapage BigQuery :
+ *  - "rebuild" : relit chaque réponse brute du bucket, régénère le NDJSON et l'insère ;
+ *  - "load"    : charge en un seul job tous les NDJSON du bucket (items/*).
+ * Les doublons éventuels sont neutralisés par la vue v_sightings.
+ */
+export async function backfillBigQuery(mode: "rebuild" | "load" = "load", log: (m: string) => void = console.log) {
+  if (mode === "load") {
+    const uri = itemsWildcardUri();
+    if (!uri) throw new Error("GCS_BUCKET non défini");
+    const r = await loadFromGcs(uri);
+    log(`Job ${r.jobId} : ${r.rows} ligne(s) chargée(s) depuis ${uri}`);
+    return;
+  }
+  const sql = await db();
+  const tasks = await sql<(TaskContext & { gcs_uri: string })[]>`
+    SELECT t.id, t.run_id, t.campaign_id, c.name AS campaign_name, t.status, t.attempts, t.gcs_uri
+    FROM tasks t LEFT JOIN campaigns c ON c.id = t.campaign_id
+    WHERE t.status = 'done' AND t.gcs_uri IS NOT NULL ORDER BY t.created_at`;
+  for (const t of tasks) {
+    const res = await readJson<DfsResponse<GoogleJobsResult>>(t.gcs_uri);
+    const rows = buildSightingRows(res, {
+      taskId: t.id, runId: t.run_id, campaignId: t.campaign_id, campaignName: t.campaign_name, rawUri: t.gcs_uri,
+    });
+    const itemsUri = await putNdjson(itemsPath(t.campaign_id, t.id), rows);
+    const n = await insertSightings(rows);
+    await sql`UPDATE tasks SET items_uri = ${itemsUri}, bq_rows = ${n} WHERE id = ${t.id}`;
+    log(`${t.id} : ${n} ligne(s)`);
+  }
 }

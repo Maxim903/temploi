@@ -2,19 +2,25 @@
 
 Script + console de pilotage + tableau de bord pour collecter les offres d'emploi
 **Google Jobs** avec l'API [DataForSEO](https://docs.dataforseo.com/v3/serp/google/jobs/overview/),
-déposer les **réponses brutes dans un bucket Google Cloud Storage** et analyser les offres.
+déposer les **réponses brutes dans un bucket Google Cloud Storage**, les exposer dans **BigQuery**
+et les analyser dans un tableau de bord intégré.
 Application Next.js prête à être déployée sur **Vercel**.
 
 ```
-┌────────────┐ task_post ┌────────────┐  pingback / cron / bouton  ┌─────────────┐
-│  Console / │──────────▶│ DataForSEO │──────────────────────────▶ │ task_get    │
-│  CLI       │           └────────────┘                            │ /advanced   │
-└────────────┘                                                     └──────┬──────┘
-                                                                          │
-                      ┌──────────────────────────┬───────────────────────┘
-                      ▼                          ▼
-          gs://BUCKET/…/task_get/…json   Postgres (offres, runs, tâches)
-          (réponse brute, intégrale)      → tableau de bord, export CSV
+ Console / CLI ──task_post──▶ DataForSEO ──pingback / cron / bouton──▶ task_get/advanced
+                                                                            │
+          ┌─────────────────────────────────────────────────────────────────┤
+          ▼                                                                 ▼
+ gs://BUCKET/…/task_get/…/<task>.json   (réponse brute)        gs://BUCKET/…/items/…/<task>.ndjson
+                                                                (1 ligne = 1 offre vue)
+                                                                            │ insertion
+                                                                            ▼
+                                              BigQuery (US) google_jobs.sightings ─▶ vues v_sightings, v_offers
+                                                                            │
+                                                                            ▼
+                                                     Tableau de bord, page Offres, export CSV
+
+ Postgres : campagnes, exécutions, tâches (pilotage uniquement)
 ```
 
 ## Fonctionnement
@@ -26,21 +32,46 @@ Application Next.js prête à être déployée sur **Vercel**.
 3. **Collecte** : quand DataForSEO a terminé, la tâche est récupérée via `task_get/advanced` :
    - la réponse brute complète est déposée dans
      `gs://$GCS_BUCKET/$GCS_PREFIX/task_get/AAAA-MM-JJ/campaign-<id>/<task_id>.json` ;
-   - les éléments `google_jobs_item` sont indexés (dédoublonnés par `job_id`) dans Postgres.
+   - les éléments `google_jobs_item` sont aplatis (1 ligne par offre, salaire normalisé en annuel)
+     dans `…/items/AAAA-MM-JJ/campaign-<id>/<task_id>.ndjson` ;
+   - ces lignes sont insérées dans BigQuery (`<projet>.google_jobs.sightings`).
 
    La collecte est déclenchée par : le **pingback** DataForSEO (`APP_URL` doit être défini — quasi temps réel),
    le bouton **« Collecter »** de la console, le **cron Vercel**, ou `npm run jobs -- sync|wait`.
-   Si le dépôt GCS échoue, la tâche reste « en attente » et sera retentée.
+   Si le dépôt GCS ou l'insertion BigQuery échoue, la tâche reste « en attente » (avec le message
+   d'erreur) et sera retentée.
+
+## BigQuery
+
+Créés automatiquement (région `BQ_LOCATION`, `US` par défaut) au premier usage ou via `npm run jobs -- bq-setup` :
+
+| Objet | Contenu |
+|---|---|
+| `sightings` | Table partitionnée par jour (`collected_at`), clusterisée par `campaign_id, job_id`. Une ligne par offre et par collecte : titre, employeur, lieu, source, contrat, salaire brut + `salary_annual_min/max` estimés, rang, mot-clé, campagne, `raw_uri` vers le JSON brut. |
+| `v_sightings` | Vue dédoublonnée par `(task_id, job_id)` — à utiliser pour toute requête. |
+| `v_offers` | Une ligne par offre : dernier état connu, `first_seen_at`, `last_seen_at`, `days_seen`, `best_rank`, mots-clés, campagnes. |
+
+Le tableau de bord interroge ces vues (cache de 5 min, bouton « Rafraîchir », invalidé après chaque collecte).
+Coût : quelques Mo par affichage, largement dans le palier gratuit (1 To de requêtes / mois).
+L'insertion se fait en *streaming* (pas de quota de jobs de chargement) : la facturation doit être activée
+sur le projet (le « bac à sable » BigQuery ne l'autorise pas) ; le coût est négligeable (~0,05 $/Go).
+
+Pour recharger l'historique déjà présent dans le bucket :
+
+```bash
+npm run jobs -- backfill-bq            # 1 job de chargement de tous les NDJSON (gratuit)
+npm run jobs -- backfill-bq --rebuild  # régénère les NDJSON depuis les réponses brutes puis insère
+```
 
 ## Pages
 
 | Page | Contenu |
 |---|---|
-| `/` | Tableau de bord : KPI, nouvelles offres/jour, top employeurs, sources, lieux, mots-clés, contrats, dépense |
+| `/` | Tableau de bord (BigQuery) : nouvelles offres vs période précédente, offres actives, employeurs, salaire médian ; courbes offres vues / nouvelles par jour ; top employeurs, sources, lieux, mots-clés, contrats ; durée de visibilité ; distribution des salaires. Filtres campagne / 7 j / 30 j / 90 j / 12 mois. Plus le suivi opérationnel (tâches, dépense, exécutions). |
 | `/campaigns` | Console : liste des campagnes, lancement, création, vérification des connexions (DataForSEO, Postgres, GCS) |
 | `/campaigns/:id` | Édition, lancement, historique des exécutions |
 | `/runs` | Exécutions et tâches (statut, coût, lien vers le JSON dans le bucket), collecte manuelle |
-| `/jobs` | Offres avec recherche / filtres, pagination et **export CSV** |
+| `/jobs` | Offres (BigQuery `v_offers`) avec recherche / filtres, pagination et **export CSV** |
 
 ## Configuration
 
@@ -51,21 +82,29 @@ Copiez `.env.example` en `.env.local` et remplissez :
 | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Identifiants API DataForSEO |
 | `DATABASE_URL` | Postgres (Neon via le Marketplace Vercel, Supabase…). Les tables sont créées automatiquement. |
 | `GCS_BUCKET`, `GCS_PREFIX` | Bucket et préfixe de dépôt des réponses |
-| `GCP_SERVICE_ACCOUNT_KEY` | Clé JSON d'un compte de service (brute ou **base64**). Rôle minimum : *Storage Object Creator* sur le bucket. Sans cette variable, les Application Default Credentials sont utilisées (pratique en local avec `gcloud auth application-default login`). |
+| `GCP_SERVICE_ACCOUNT_KEY` | Clé JSON d'un compte de service (brute ou **base64**). Sans cette variable, les Application Default Credentials sont utilisées (pratique en local avec `gcloud auth application-default login`). |
+| `BQ_PROJECT_ID`, `BQ_DATASET`, `BQ_LOCATION` | Projet (défaut : celui de la clé), dataset (`google_jobs`), région (`US`) |
 | `ADMIN_PASSWORD`, `SESSION_SECRET` | Protection de la console (la console refuse de s'ouvrir sans `ADMIN_PASSWORD`) |
 | `APP_URL`, `PINGBACK_SECRET` | URL publique + secret pour le pingback DataForSEO |
 | `CRON_SECRET` | Secret envoyé par Vercel Cron (`Authorization: Bearer …`) |
 
-### Préparer le bucket GCS
+### Préparer Google Cloud (bucket + BigQuery)
 
 ```bash
-gcloud storage buckets create gs://mon-bucket-temploi --location=europe-west1
-gcloud iam service-accounts create temploi-writer
-gcloud storage buckets add-iam-policy-binding gs://mon-bucket-temploi \
-  --member=serviceAccount:temploi-writer@PROJET.iam.gserviceaccount.com --role=roles/storage.objectCreator
-gcloud iam service-accounts keys create key.json --iam-account=temploi-writer@PROJET.iam.gserviceaccount.com
+PROJET=mon-projet
+SA=temploi@$PROJET.iam.gserviceaccount.com
+gcloud services enable bigquery.googleapis.com storage.googleapis.com --project=$PROJET
+gcloud storage buckets create gs://mon-bucket-temploi --location=US --project=$PROJET
+gcloud iam service-accounts create temploi --project=$PROJET
+gcloud storage buckets add-iam-policy-binding gs://mon-bucket-temploi --member=serviceAccount:$SA --role=roles/storage.objectCreator
+gcloud storage buckets add-iam-policy-binding gs://mon-bucket-temploi --member=serviceAccount:$SA --role=roles/storage.objectViewer
+gcloud projects add-iam-policy-binding $PROJET --member=serviceAccount:$SA --role=roles/bigquery.dataEditor
+gcloud projects add-iam-policy-binding $PROJET --member=serviceAccount:$SA --role=roles/bigquery.jobUser
+gcloud iam service-accounts keys create key.json --iam-account=$SA
 base64 -w0 key.json   # → valeur de GCP_SERVICE_ACCOUNT_KEY
 ```
+
+Le bucket en `US` évite les transferts inter-régions lors des chargements vers le dataset `US`.
 
 ## En local
 
@@ -78,7 +117,8 @@ npm run dev               # http://localhost:3000
 ### Script CLI
 
 ```bash
-npm run jobs -- check                                   # teste DataForSEO, Postgres, GCS
+npm run jobs -- check                                   # teste DataForSEO, Postgres, GCS, BigQuery
+npm run jobs -- bq-setup                                # crée le dataset, la table et les vues BigQuery
 npm run jobs -- list                                    # liste les campagnes
 npm run jobs -- launch 3                                # lance la campagne #3
 npm run jobs -- launch --keyword "data analyst" --keyword "développeur react" \
@@ -93,7 +133,7 @@ npm run jobs -- due                                     # lance les campagnes pl
 1. Importez le dépôt dans Vercel (framework Next.js détecté automatiquement).
 2. Ajoutez une base Postgres (Storage → Neon) : `DATABASE_URL` est injectée.
 3. Renseignez les autres variables d'environnement, dont `APP_URL=https://<votre-app>.vercel.app`.
-4. Déployez, ouvrez `/campaigns`, cliquez **Vérifier les connexions**.
+4. Déployez, ouvrez `/campaigns`, cliquez **Vérifier les connexions** (crée aussi les objets BigQuery).
 
 **Cron** : `vercel.json` déclare `/api/cron` une fois par jour (06:00 UTC), seule fréquence
 autorisée sur le plan Hobby. Sur le plan Pro, passez par ex. à `"0 * * * *"` pour que les

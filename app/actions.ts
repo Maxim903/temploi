@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   collectTask,
@@ -13,6 +13,8 @@ import {
 import { getUserData } from "@/lib/dataforseo";
 import { checkBucket } from "@/lib/storage";
 import { ensureSchema } from "@/lib/db";
+import { checkBigQuery } from "@/lib/bigquery";
+import { BQ_CACHE_TAG } from "@/lib/analytics";
 import type { CampaignInput, Schedule } from "@/lib/types";
 
 function parseCampaign(form: FormData): CampaignInput {
@@ -95,6 +97,7 @@ export async function syncAction(form: FormData) {
   let msg: string;
   try {
     const s = await syncPendingTasks(40, 45_000);
+    if (s.done) revalidateTag(BQ_CACHE_TAG);
     msg = `${s.checked} tâche(s) vérifiée(s) : ${s.done} collectée(s), ${s.pending} en attente, ${s.errors} erreur(s), ${s.items} offre(s) indexée(s)`;
     if (s.messages.length) msg += ` — ${s.messages.slice(0, 3).join(" ; ")}`;
   } catch (e) {
@@ -110,6 +113,7 @@ export async function collectTaskAction(form: FormData) {
   let msg: string;
   try {
     const r = await collectTask(id);
+    if (r.status === "done") revalidateTag(BQ_CACHE_TAG);
     msg = `Tâche ${id} : ${r.status} — ${r.message}`;
   } catch (e) {
     flash(back, "err", (e as Error).message);
@@ -139,5 +143,14 @@ export async function healthCheckAction() {
   const b = await checkBucket();
   if (!b.ok) ok = false;
   parts.push(`GCS ${b.ok ? "OK" : ":"} ${b.message}`);
+  const q = await checkBigQuery();
+  if (!q.ok) ok = false;
+  parts.push(`BigQuery ${q.ok ? "OK" : ":"} ${q.message}`);
   flash("/campaigns", ok ? "ok" : "err", parts.join(" · "));
+}
+
+export async function refreshAnalyticsAction(form: FormData) {
+  revalidateTag(BQ_CACHE_TAG);
+  const back = String(form.get("back") ?? "/");
+  redirect(back.startsWith("/") ? back : "/");
 }

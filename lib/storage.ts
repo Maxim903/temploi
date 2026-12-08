@@ -3,9 +3,11 @@
  *
  * Arborescence :
  *   gs://$GCS_BUCKET/$GCS_PREFIX/task_post/YYYY-MM-DD/run-<runId>.json
- *   gs://$GCS_BUCKET/$GCS_PREFIX/task_get/YYYY-MM-DD/campaign-<id>/<taskId>.json
+ *   gs://$GCS_BUCKET/$GCS_PREFIX/task_get/YYYY-MM-DD/campaign-<id>/<taskId>.json   (réponse brute)
+ *   gs://$GCS_BUCKET/$GCS_PREFIX/items/YYYY-MM-DD/campaign-<id>/<taskId>.ndjson     (1 ligne = 1 offre, format BigQuery)
  */
 import { Storage } from "@google-cloud/storage";
+import { gcpClientOptions } from "./gcp";
 
 let client: Storage | null = null;
 
@@ -13,24 +15,8 @@ export function gcsEnabled(): boolean {
   return Boolean(process.env.GCS_BUCKET);
 }
 
-function credentials() {
-  const raw = process.env.GCP_SERVICE_ACCOUNT_KEY?.trim();
-  if (!raw) return undefined; // fallback : Application Default Credentials (gcloud / GOOGLE_APPLICATION_CREDENTIALS)
-  const jsonText = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
-  const key = JSON.parse(jsonText) as { client_email: string; private_key: string; project_id?: string };
-  return key;
-}
-
 function getClient(): Storage {
-  if (!client) {
-    const key = credentials();
-    client = key
-      ? new Storage({
-          projectId: key.project_id,
-          credentials: { client_email: key.client_email, private_key: key.private_key },
-        })
-      : new Storage();
-  }
+  if (!client) client = new Storage(gcpClientOptions());
   return client;
 }
 
@@ -57,12 +43,45 @@ export async function putJson(relativePath: string, data: unknown): Promise<stri
   return `gs://${bucketName}/${path}`;
 }
 
+/** Écrit un fichier NDJSON (une ligne JSON par élément). */
+export async function putNdjson(relativePath: string, rows: unknown[]): Promise<string | null> {
+  const bucketName = process.env.GCS_BUCKET;
+  if (!bucketName) return null;
+  const path = [prefix(), relativePath].filter(Boolean).join("/");
+  await getClient()
+    .bucket(bucketName)
+    .file(path)
+    .save(rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""), {
+      contentType: "application/x-ndjson; charset=utf-8",
+      resumable: false,
+    });
+  return `gs://${bucketName}/${path}`;
+}
+
+/** Lit un objet JSON à partir d'une URI gs://. */
+export async function readJson<T = unknown>(uri: string): Promise<T> {
+  const m = uri.match(/^gs:\/\/([^/]+)\/(.+)$/);
+  if (!m) throw new Error(`URI GCS invalide : ${uri}`);
+  const [buf] = await getClient().bucket(m[1]).file(m[2]).download();
+  return JSON.parse(buf.toString("utf8")) as T;
+}
+
+/** URI générique (wildcard) des fichiers NDJSON, pour un chargement BigQuery en masse. */
+export function itemsWildcardUri(): string | null {
+  const bucketName = process.env.GCS_BUCKET;
+  return bucketName ? `gs://${bucketName}/${prefix()}/items/*` : null;
+}
+
 export function taskPostPath(runId: number): string {
   return `task_post/${day()}/run-${runId}.json`;
 }
 
 export function taskGetPath(campaignId: number | null, taskId: string): string {
   return `task_get/${day()}/campaign-${campaignId ?? "none"}/${taskId}.json`;
+}
+
+export function itemsPath(campaignId: number | null, taskId: string): string {
+  return `items/${day()}/campaign-${campaignId ?? "none"}/${taskId}.ndjson`;
 }
 
 /** Vérifie l'accès en écriture au bucket en déposant un petit fichier de test. */

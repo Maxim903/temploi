@@ -69,29 +69,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_status_idx ON tasks(status);
 
-CREATE TABLE IF NOT EXISTS jobs (
-  job_id             TEXT PRIMARY KEY,
-  title              TEXT,
-  employer_name      TEXT,
-  employer_url       TEXT,
-  employer_image_url TEXT,
-  location           TEXT,
-  source_name        TEXT,
-  source_url         TEXT,
-  salary             TEXT,
-  contract_type      TEXT,
-  time_ago           TEXT,
-  posted_at          TIMESTAMPTZ,
-  keyword            TEXT,
-  campaign_id        INTEGER REFERENCES campaigns(id) ON DELETE SET NULL,
-  last_task_id       TEXT,
-  seen_count         INTEGER NOT NULL DEFAULT 1,
-  first_seen_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  last_seen_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  raw                JSONB
-);
-CREATE INDEX IF NOT EXISTS jobs_first_seen_idx ON jobs(first_seen_at);
-CREATE INDEX IF NOT EXISTS jobs_campaign_idx ON jobs(campaign_id);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS items_uri TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS bq_rows INTEGER NOT NULL DEFAULT 0;
 `;
 
 export function ensureSchema(): Promise<void> {

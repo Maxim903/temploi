@@ -1,14 +1,28 @@
-import type { Count } from "@/lib/stats";
+import type { Count } from "@/lib/analytics";
 
 const nf = new Intl.NumberFormat("fr-FR");
 
 /** Classement horizontal, une seule série : valeurs toujours visibles, pas de légende. */
-export function BarList({ title, data, empty = "Aucune donnée" }: { title: string; data: Count[]; empty?: string }) {
+export function BarList({
+  title,
+  subtitle,
+  data,
+  empty = "Aucune donnée sur la période",
+}: {
+  title: string;
+  subtitle?: string;
+  data: Count[];
+  empty?: string;
+}) {
   const max = Math.max(1, ...data.map((d) => d.value));
+  const total = data.reduce((a, d) => a + d.value, 0);
   return (
     <section className="card">
-      <h3>{title}</h3>
-      {data.length === 0 ? (
+      <div className="card-head">
+        <h3>{title}</h3>
+        {subtitle && <span className="muted small">{subtitle}</span>}
+      </div>
+      {total === 0 ? (
         <p className="muted">{empty}</p>
       ) : (
         <ul className="barlist">
@@ -27,42 +41,74 @@ export function BarList({ title, data, empty = "Aucune donnée" }: { title: stri
   );
 }
 
-/** Histogramme journalier : nouvelles offres par jour, infobulle au survol / focus. */
-export function DailyColumns({ title, data }: { title: string; data: { day: string; value: number }[] }) {
+/** Histogramme vertical (catégories ordonnées), infobulle au survol / focus. */
+export function Histogram({
+  title,
+  subtitle,
+  data,
+  empty = "Aucune donnée sur la période",
+}: {
+  title: string;
+  subtitle?: string;
+  data: Count[];
+  empty?: string;
+}) {
   const max = Math.max(1, ...data.map((d) => d.value));
   const total = data.reduce((a, d) => a + d.value, 0);
-  const fmt = (d: string) =>
-    new Date(d + "T00:00:00").toLocaleDateString("fr-FR", { day: "2-digit", month: "short" });
+  const every = Math.ceil(data.length / 6);
   return (
     <section className="card">
       <div className="card-head">
         <h3>{title}</h3>
-        <span className="muted">{nf.format(total)} sur la période</span>
+        {subtitle && <span className="muted small">{subtitle}</span>}
       </div>
-      <div className="columns" role="list">
-        <span className="columns-max">{nf.format(max)}</span>
-        {data.map((d) => (
-          <div key={d.day} className="col" role="listitem" tabIndex={0} aria-label={`${fmt(d.day)} : ${d.value}`}>
-            <span className="col-bar" style={{ height: `${(d.value / max) * 100}%` }} />
-            <span className="tip">
-              <strong>{nf.format(d.value)}</strong> {fmt(d.day)}
-            </span>
+      {total === 0 ? (
+        <p className="muted">{empty}</p>
+      ) : (
+        <>
+          <div className="columns" role="list">
+            <span className="columns-max">{nf.format(max)}</span>
+            {data.map((d) => (
+              <div key={d.label} className="col" role="listitem" tabIndex={0} aria-label={`${d.label} : ${d.value}`}>
+                <span className="col-bar" style={{ height: `${(d.value / max) * 100}%` }} />
+                <span className="tip">
+                  <strong>{nf.format(d.value)}</strong> {d.label}
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="columns-axis">
-        <span>{data[0] && fmt(data[0].day)}</span>
-        <span>{data.at(-1) && fmt(data.at(-1)!.day)}</span>
-      </div>
+          <div className="columns-axis spread">
+            {data.map((d, i) => (
+              <span key={d.label}>{i % every === 0 || i === data.length - 1 ? d.label : ""}</span>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }
 
-export function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+export function Stat({
+  label,
+  value,
+  sub,
+  delta,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  delta?: { value: number; label: string } | null;
+}) {
   return (
     <div className="stat">
       <span className="stat-label">{label}</span>
       <span className="stat-value">{value}</span>
+      {delta && Number.isFinite(delta.value) && (
+        <span className={`stat-delta ${delta.value >= 0 ? "up" : "down"}`}>
+          {delta.value >= 0 ? "▲" : "▼"} {Math.abs(delta.value).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} %{" "}
+          <span className="muted">{delta.label}</span>
+        </span>
+      )}
       {sub && <span className="stat-sub">{sub}</span>}
     </div>
   );

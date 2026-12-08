@@ -9,14 +9,18 @@
  *   npm run jobs -- sync                              collecte les tâches en attente (une passe)
  *   npm run jobs -- wait [--timeout 900]              collecte en boucle jusqu'à ce qu'il n'y ait plus de tâches
  *   npm run jobs -- due                               lance les campagnes planifiées échues
- *   npm run jobs -- check                             vérifie DataForSEO, Postgres et le bucket GCS
+ *   npm run jobs -- check                             vérifie DataForSEO, Postgres, le bucket GCS et BigQuery
+ *   npm run jobs -- bq-setup                          crée / met à jour le dataset, la table et les vues BigQuery
+ *   npm run jobs -- backfill-bq [--rebuild]           recharge dans BigQuery les NDJSON du bucket
+ *                                                    (--rebuild : régénère depuis les réponses brutes)
  */
 import "./env";
 import { parseArgs } from "node:util";
 import { getSql, ensureSchema } from "../lib/db";
 import { getUserData } from "../lib/dataforseo";
 import { checkBucket } from "../lib/storage";
-import { createCampaign, launchCampaign, launchDueCampaigns, listCampaigns, syncPendingTasks } from "../lib/jobs";
+import { checkBigQuery, ensureBigQuery, ref } from "../lib/bigquery";
+import { backfillBigQuery, createCampaign, launchCampaign, launchDueCampaigns, listCampaigns, syncPendingTasks } from "../lib/jobs";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -30,6 +34,7 @@ const { positionals, values } = parseArgs({
     radius: { type: "string" },
     name: { type: "string" },
     timeout: { type: "string", default: "900" },
+    rebuild: { type: "boolean", default: false },
   },
 });
 
@@ -116,10 +121,21 @@ async function main() {
       }
       const b = await checkBucket();
       console.log(`GCS        : ${b.ok ? "OK" : "ERREUR"} ${b.message}`);
+      const q = await checkBigQuery();
+      console.log(`BigQuery   : ${q.ok ? "OK" : "ERREUR"} ${q.message}`);
+      break;
+    }
+    case "bq-setup": {
+      await ensureBigQuery(true);
+      console.log(`OK : ${ref("sightings")}, ${ref("v_sightings")}, ${ref("v_offers")}`);
+      break;
+    }
+    case "backfill-bq": {
+      await backfillBigQuery(values.rebuild ? "rebuild" : "load");
       break;
     }
     default:
-      console.log("Commandes : list | launch | sync | wait | due | check (voir l'en-tête du script)");
+      console.log("Commandes : list | launch | sync | wait | due | check | bq-setup | backfill-bq (voir l'en-tête du script)");
   }
 }
 

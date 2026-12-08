@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 
 const usd = (v: string | number) => `$${Number(v).toFixed(4)}`;
 
-function gcsLink(uri: string | null) {
+function gcsLink(uri: string | null, label = "JSON") {
   if (!uri) return <span className="muted">—</span>;
   const path = uri.replace(/^gs:\/\//, "");
   return (
     <a href={`https://console.cloud.google.com/storage/browser/_details/${path}`} target="_blank" rel="noreferrer" title={uri}>
-      JSON ↗
+      {label} ↗
     </a>
   );
 }
@@ -52,6 +52,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
                 <th className="num">Offres</th>
                 <th className="num">Coût</th>
                 <th>Bucket</th>
+                <th className="num">BigQuery</th>
                 <th>Terminé</th>
                 <th />
               </tr>
@@ -68,7 +69,10 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
                   </td>
                   <td className="num">{t.items_count}</td>
                   <td className="num">{usd(t.cost)}</td>
-                  <td>{gcsLink(t.gcs_uri)}</td>
+                  <td>
+                    {gcsLink(t.gcs_uri)} {t.items_uri && <>· {gcsLink(t.items_uri, "NDJSON")}</>}
+                  </td>
+                  <td className="num">{t.bq_rows || "—"}</td>
                   <td>{fmtDate(t.completed_at)}</td>
                   <td>
                     {t.status !== "done" && (

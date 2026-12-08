@@ -1,4 +1,6 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { BQ_CACHE_TAG } from "@/lib/analytics";
 import { safeEqual } from "@/lib/auth";
 import { collectTask } from "@/lib/jobs";
 
@@ -19,6 +21,7 @@ export async function GET(req: Request) {
   if (!id) return NextResponse.json({ error: "id manquant" }, { status: 400 });
   try {
     const r = await collectTask(id);
+    if (r.status === "done") revalidateTag(BQ_CACHE_TAG);
     return NextResponse.json(r);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });

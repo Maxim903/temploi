@@ -1,4 +1,6 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { BQ_CACHE_TAG } from "@/lib/analytics";
 import { safeEqual } from "@/lib/auth";
 import { launchDueCampaigns, syncPendingTasks } from "@/lib/jobs";
 
@@ -13,6 +15,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const sync = await syncPendingTasks(40, 25_000);
+  if (sync.done) revalidateTag(BQ_CACHE_TAG);
   const launched = await launchDueCampaigns();
   return NextResponse.json({ sync, launched });
 }

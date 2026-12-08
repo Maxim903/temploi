@@ -4,6 +4,7 @@ export interface Campaign {
   id: number;
   name: string;
   keywords: string[];
+  country_code: string | null;
   location_name: string | null;
   location_code: number | null;
   language_code: string;
@@ -21,6 +22,7 @@ export interface Campaign {
 export interface CampaignInput {
   name: string;
   keywords: string[];
+  country_code: string | null;
   location_name: string | null;
   location_code: number | null;
   language_code: string;

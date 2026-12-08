@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { fmtDate } from "@/components/Flash";
-import { listSources, searchOffers } from "@/lib/analytics";
+import { currencySymbol, listDataCountries, listSources, searchOffers } from "@/lib/analytics";
+import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const page = Math.max(1, Number(sp.page) || 1);
   const filters = {
     q: sp.q || "",
+    country: (sp.country || "").toUpperCase(),
     campaignId: sp.campaign ? Number(sp.campaign) : 0,
     source: sp.source || "",
     since: sp.since ? Number(sp.since) : 0,
@@ -19,9 +21,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const campaigns = await listCampaigns();
   let data: Awaited<ReturnType<typeof searchOffers>> = { rows: [], total: 0 };
   let sources: string[] = [];
+  let dataCountries: string[] = [];
   let error: string | null = null;
   try {
-    [data, sources] = await Promise.all([searchOffers(filters, PAGE, (page - 1) * PAGE), listSources()]);
+    [data, sources, dataCountries] = await Promise.all([
+      searchOffers(filters, PAGE, (page - 1) * PAGE),
+      listSources(),
+      listDataCountries(),
+    ]);
   } catch (e) {
     error = (e as Error).message;
   }
@@ -32,6 +39,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     return `?${p}`;
   };
   const pages = Math.max(1, Math.ceil(total / PAGE));
+  const countryCodes = [...new Set([...campaigns.map((c) => c.country_code).filter(Boolean), ...dataCountries])] as string[];
+  countryCodes.sort((a, b) => countryName(a).localeCompare(countryName(b), "fr"));
 
   return (
     <>
@@ -44,6 +53,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {error && <div className="flash flash-err">⚠ BigQuery : {error}</div>}
       <form className="filters card">
         <input name="q" defaultValue={sp.q} placeholder="Titre, employeur, lieu…" />
+        <select name="country" defaultValue={filters.country} aria-label="Pays">
+          <option value="">Tous les pays</option>
+          {countryCodes.map((c) => (
+            <option key={c} value={c}>
+              {countryName(c)}
+            </option>
+          ))}
+        </select>
         <select name="campaign" defaultValue={sp.campaign ?? ""}>
           <option value="">Toutes les campagnes</option>
           {campaigns.map((c) => (
@@ -76,6 +93,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
               <th>Poste</th>
               <th>Employeur</th>
               <th>Lieu</th>
+              <th>Pays</th>
               <th>Contrat</th>
               <th>Salaire</th>
               <th>Source</th>
@@ -100,13 +118,15 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 </td>
                 <td>{j.employer_name}</td>
                 <td>{j.location}</td>
+                <td>{j.country_code}</td>
                 <td>{j.contract_type}</td>
                 <td>
                   {j.salary}
                   {j.salary_annual_min && (
                     <div className="muted small">
                       ≈ {k(j.salary_annual_min)}
-                      {j.salary_annual_max !== j.salary_annual_min && `–${k(j.salary_annual_max)}`} / an
+                      {j.salary_annual_max !== j.salary_annual_min && `–${k(j.salary_annual_max)}`}{" "}
+                      {j.salary_currency ? currencySymbol(j.salary_currency) : ""} / an
                     </div>
                   )}
                 </td>
@@ -119,7 +139,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="muted">
+                <td colSpan={11} className="muted">
                   Aucune offre
                 </td>
               </tr>

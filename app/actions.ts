@@ -16,6 +16,7 @@ import { ensureSchema } from "@/lib/db";
 import { checkBigQuery } from "@/lib/bigquery";
 import { BQ_CACHE_TAG } from "@/lib/analytics";
 import type { CampaignInput, Schedule } from "@/lib/types";
+import { getCountry, inferCountry } from "@/lib/countries";
 
 function parseCampaign(form: FormData): CampaignInput {
   const keywords = String(form.get("keywords") ?? "")
@@ -28,12 +29,17 @@ function parseCampaign(form: FormData): CampaignInput {
   };
   const schedule = String(form.get("schedule") ?? "manual") as Schedule;
   const depth = Math.min(Math.max(num("depth") ?? 10, 10), 200);
+  const location_name = String(form.get("location_name") ?? "").trim() || null;
+  const location_code = num("location_code");
+  const country_code =
+    String(form.get("country_code") ?? "").trim().toUpperCase() || inferCountry(location_name, location_code) || "FR";
   return {
     name: String(form.get("name") ?? "").trim() || keywords[0] || "Sans nom",
     keywords,
-    location_name: String(form.get("location_name") ?? "").trim() || null,
-    location_code: num("location_code"),
-    language_code: String(form.get("language_code") ?? "fr").trim() || "fr",
+    country_code,
+    location_name,
+    location_code,
+    language_code: String(form.get("language_code") ?? "").trim() || getCountry(country_code)?.lang || "fr",
     depth,
     employment_type: form.getAll("employment_type").map(String),
     location_radius: num("location_radius"),

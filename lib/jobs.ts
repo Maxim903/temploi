@@ -16,6 +16,7 @@ import {
   type GoogleJobsTaskInput,
 } from "./dataforseo";
 import { bigqueryEnabled, insertSightings, loadFromGcs, type SightingRow } from "./bigquery";
+import { countryLocationCode, getCountry, inferCountry } from "./countries";
 import { parseSalary } from "./salary";
 import { itemsPath, itemsWildcardUri, putJson, putNdjson, readJson, taskGetPath, taskPostPath } from "./storage";
 import { SCHEDULE_INTERVAL_HOURS, type Campaign, type CampaignInput } from "./types";
@@ -38,9 +39,9 @@ export async function getCampaign(id: number): Promise<Campaign | null> {
 export async function createCampaign(input: CampaignInput): Promise<number> {
   const sql = await db();
   const [row] = await sql<{ id: number }[]>`
-    INSERT INTO campaigns (name, keywords, location_name, location_code, language_code, depth,
+    INSERT INTO campaigns (name, keywords, country_code, location_name, location_code, language_code, depth,
       employment_type, location_radius, priority, schedule, active)
-    VALUES (${input.name}, ${input.keywords}, ${input.location_name}, ${input.location_code},
+    VALUES (${input.name}, ${input.keywords}, ${input.country_code}, ${input.location_name}, ${input.location_code},
       ${input.language_code}, ${input.depth}, ${input.employment_type}, ${input.location_radius},
       ${input.priority}, ${input.schedule}, ${input.active})
     RETURNING id`;
@@ -51,7 +52,8 @@ export async function updateCampaign(id: number, input: CampaignInput): Promise<
   const sql = await db();
   await sql`
     UPDATE campaigns SET
-      name = ${input.name}, keywords = ${input.keywords}, location_name = ${input.location_name},
+      name = ${input.name}, keywords = ${input.keywords}, country_code = ${input.country_code},
+      location_name = ${input.location_name},
       location_code = ${input.location_code}, language_code = ${input.language_code},
       depth = ${input.depth}, employment_type = ${input.employment_type},
       location_radius = ${input.location_radius}, priority = ${input.priority},
@@ -77,13 +79,15 @@ function pingbackUrl(): string | undefined {
 function buildTask(c: Campaign, keyword: string, runId: number): GoogleJobsTaskInput {
   const t: GoogleJobsTaskInput = {
     keyword,
-    language_code: c.language_code || "fr",
+    language_code: c.language_code || getCountry(c.country_code)?.lang || "fr",
     depth: c.depth,
     priority: c.priority === 2 ? 2 : 1,
     tag: `c${c.id}-r${runId}`,
   };
-  if (c.location_code) t.location_code = c.location_code;
-  else t.location_name = c.location_name || "France";
+  // Priorité : localisation précise (nom ou code), sinon le pays de la campagne, sinon la France.
+  if (c.location_name) t.location_name = c.location_name;
+  else if (c.location_code) t.location_code = c.location_code;
+  else t.location_code = countryLocationCode(c.country_code ?? "FR") ?? 2250;
   if (c.employment_type.length) t.employment_type = c.employment_type as EmploymentType[];
   if (c.location_radius) t.location_radius = c.location_radius;
   const pb = pingbackUrl();
@@ -195,6 +199,7 @@ interface TaskContext {
   run_id: number;
   campaign_id: number | null;
   campaign_name: string | null;
+  country_code: string | null;
   status: string;
   attempts: number;
 }
@@ -202,13 +207,23 @@ interface TaskContext {
 /** Transforme une réponse task_get en lignes BigQuery (1 ligne = 1 offre vue). */
 export function buildSightingRows(
   res: DfsResponse<GoogleJobsResult>,
-  ctx: { taskId: string; runId: number | null; campaignId: number | null; campaignName: string | null; rawUri: string | null },
+  ctx: {
+    taskId: string;
+    runId: number | null;
+    campaignId: number | null;
+    campaignName: string | null;
+    countryCode: string | null;
+    rawUri: string | null;
+  },
 ): SightingRow[] {
   const t = res.tasks?.[0];
   const result = t?.result?.[0];
   const data = (t?.data ?? {}) as { keyword?: string; location_name?: string; location_code?: number; language_code?: string };
   const collectedAt = parseTimestamp(result?.datetime)?.toISOString() ?? new Date().toISOString();
   const keyword = result?.keyword ?? data.keyword ?? null;
+  const country =
+    ctx.countryCode ??
+    inferCountry(data.location_name, data.location_code ?? result?.location_code ?? null);
   const rows: SightingRow[] = [];
   for (const it of result?.items ?? []) {
     if (!it || it.type !== "google_jobs_item") continue;
@@ -221,6 +236,7 @@ export function buildSightingRows(
       campaign_id: ctx.campaignId,
       campaign_name: ctx.campaignName,
       keyword,
+      country_code: country,
       location_requested: data.location_name ?? (data.location_code ? String(data.location_code) : null),
       language_code: data.language_code ?? result?.language_code ?? null,
       job_id: jobId,
@@ -251,7 +267,7 @@ export function buildSightingRows(
 export async function collectTask(taskId: string): Promise<{ status: CollectStatus; items: number; message: string }> {
   const sql = await db();
   const [task] = await sql<TaskContext[]>`
-    SELECT t.id, t.run_id, t.campaign_id, c.name AS campaign_name, t.status, t.attempts
+    SELECT t.id, t.run_id, t.campaign_id, c.name AS campaign_name, c.country_code, t.status, t.attempts
     FROM tasks t LEFT JOIN campaigns c ON c.id = t.campaign_id WHERE t.id = ${taskId}`;
   if (!task) return { status: "error", items: 0, message: "Tâche inconnue" };
   if (task.status === "done") return { status: "done", items: 0, message: "Déjà collectée" };
@@ -289,6 +305,7 @@ export async function collectTask(taskId: string): Promise<{ status: CollectStat
       runId: task.run_id,
       campaignId: task.campaign_id,
       campaignName: task.campaign_name,
+      countryCode: task.country_code,
       rawUri,
     });
     const itemsUri = await putNdjson(itemsPath(task.campaign_id, taskId), rows);
@@ -377,13 +394,18 @@ export async function backfillBigQuery(mode: "rebuild" | "load" = "load", log: (
   }
   const sql = await db();
   const tasks = await sql<(TaskContext & { gcs_uri: string })[]>`
-    SELECT t.id, t.run_id, t.campaign_id, c.name AS campaign_name, t.status, t.attempts, t.gcs_uri
+    SELECT t.id, t.run_id, t.campaign_id, c.name AS campaign_name, c.country_code, t.status, t.attempts, t.gcs_uri
     FROM tasks t LEFT JOIN campaigns c ON c.id = t.campaign_id
     WHERE t.status = 'done' AND t.gcs_uri IS NOT NULL ORDER BY t.created_at`;
   for (const t of tasks) {
     const res = await readJson<DfsResponse<GoogleJobsResult>>(t.gcs_uri);
     const rows = buildSightingRows(res, {
-      taskId: t.id, runId: t.run_id, campaignId: t.campaign_id, campaignName: t.campaign_name, rawUri: t.gcs_uri,
+      taskId: t.id,
+      runId: t.run_id,
+      campaignId: t.campaign_id,
+      campaignName: t.campaign_name,
+      countryCode: t.country_code,
+      rawUri: t.gcs_uri,
     });
     const itemsUri = await putNdjson(itemsPath(t.campaign_id, t.id), rows);
     const n = await insertSightings(rows);

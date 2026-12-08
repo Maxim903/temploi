@@ -196,3 +196,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .refresh { display: flex; align-items: center; gap: 8px; }
 .span-2 { grid-column: span 2; }
 @media (max-width: 700px) { .span-2 { grid-column: auto; } }
+.form .grid-4 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }

@@ -42,6 +42,7 @@ export const SIGHTINGS_SCHEMA: TableField[] = [
   { name: "campaign_id", type: "INT64" },
   { name: "campaign_name", type: "STRING" },
   { name: "keyword", type: "STRING" },
+  { name: "country_code", type: "STRING", description: "Pays ciblé par la recherche (ISO 3166-1 alpha-2)" },
   { name: "location_requested", type: "STRING" },
   { name: "language_code", type: "STRING" },
   { name: "job_id", type: "STRING", mode: "REQUIRED" },
@@ -82,18 +83,19 @@ export function viewsSql(replace = true): string[] {
        SELECT job_id,
          ARRAY_AGG(STRUCT(title, employer_name, employer_url, employer_image_url, location, source_name, source_url,
            salary, salary_annual_min, salary_annual_max, salary_currency, contract_type, time_ago, posted_at,
-           keyword, campaign_id, campaign_name) ORDER BY collected_at DESC LIMIT 1)[OFFSET(0)] AS latest,
+           keyword, campaign_id, campaign_name, country_code) ORDER BY collected_at DESC LIMIT 1)[OFFSET(0)] AS latest,
          MIN(collected_at) AS first_seen_at,
          MAX(collected_at) AS last_seen_at,
          COUNT(DISTINCT task_id) AS sightings,
          COUNT(DISTINCT DATE(collected_at)) AS days_seen,
          MIN(rank_absolute) AS best_rank,
          ARRAY_AGG(DISTINCT keyword IGNORE NULLS) AS keywords,
-         ARRAY_AGG(DISTINCT campaign_id IGNORE NULLS) AS campaign_ids
+         ARRAY_AGG(DISTINCT campaign_id IGNORE NULLS) AS campaign_ids,
+         ARRAY_AGG(DISTINCT country_code IGNORE NULLS) AS countries
        FROM ${ref("v_sightings")}
        GROUP BY job_id
      )
-     SELECT job_id, latest.*, first_seen_at, last_seen_at, sightings, days_seen, best_rank, keywords, campaign_ids
+     SELECT job_id, latest.*, first_seen_at, last_seen_at, sightings, days_seen, best_rank, keywords, campaign_ids, countries
      FROM agg`,
   ];
 }
@@ -124,7 +126,19 @@ export function ensureBigQuery(force = false): Promise<void> {
       if (!dsExists) await bq().createDataset(datasetId(), { location: location() });
       const table = ds.table("sightings");
       const [tExists] = await table.exists();
-      if (!tExists) {
+      let schemaChanged = false;
+      if (tExists) {
+        // évolution du schéma : ajoute les colonnes manquantes (NULLABLE)
+        const [meta] = await table.getMetadata();
+        const have = new Set((meta.schema?.fields ?? []).map((f: TableField) => f.name));
+        const missing = SIGHTINGS_SCHEMA.filter((f) => !have.has(f.name));
+        if (missing.length) {
+          await table.setMetadata({
+            schema: { fields: [...(meta.schema?.fields ?? []), ...missing.map((f) => ({ ...f, mode: "NULLABLE" }))] },
+          });
+          schemaChanged = true;
+        }
+      } else {
         await ds.createTable("sightings", {
           schema: SIGHTINGS_SCHEMA,
           timePartitioning: { type: "DAY", field: "collected_at" },
@@ -134,7 +148,7 @@ export function ensureBigQuery(force = false): Promise<void> {
       }
       // vues : recréées seulement en mode "force" (bq-setup, vérification), sinon créées si absentes
       const [vExists] = await ds.table("v_offers").exists();
-      if (force || !vExists) for (const q of viewsSql(force)) await bq().query({ query: q, location: location() });
+      if (force || schemaChanged || !vExists) for (const q of viewsSql(force || schemaChanged)) await bq().query({ query: q, location: location() });
     })().catch((e) => {
       g.__bqReady = undefined;
       throw e;

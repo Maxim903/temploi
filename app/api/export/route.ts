@@ -16,6 +16,7 @@ export async function GET(req: Request) {
   const { rows } = await searchOffersUncached(
     {
       q: p.get("q") || "",
+      country: p.get("country") || "",
       campaignId: p.get("campaign") ? Number(p.get("campaign")) : 0,
       source: p.get("source") || "",
       since: p.get("since") ? Number(p.get("since")) : 0,
@@ -24,8 +25,8 @@ export async function GET(req: Request) {
     0,
   );
   const cols = [
-    "job_id", "title", "employer_name", "location", "contract_type", "salary", "source_name", "source_url",
-    "salary_annual_min", "salary_annual_max", "time_ago", "keyword", "campaign_name", "sightings", "days_seen",
+    "job_id", "title", "employer_name", "location", "country_code", "contract_type", "salary", "source_name", "source_url",
+    "salary_annual_min", "salary_annual_max", "salary_currency", "time_ago", "keyword", "campaign_name", "sightings", "days_seen",
     "best_rank", "first_seen_at", "last_seen_at",
   ] as const;
   const lines = [cols.join(";"), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(";"))];

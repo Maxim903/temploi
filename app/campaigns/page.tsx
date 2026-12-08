@@ -4,6 +4,7 @@ import { Flash, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { listCampaigns } from "@/lib/jobs";
 import { SCHEDULE_LABELS } from "@/lib/types";
+import { countryName, inferCountry } from "@/lib/countries";
 import { healthCheckAction, launchCampaignAction, syncAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             <tr>
               <th>Nom</th>
               <th>Mots-clés</th>
+              <th>Pays</th>
               <th>Lieu</th>
               <th className="num">Profondeur</th>
               <th>Planification</th>
@@ -51,7 +53,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                   {c.keywords.slice(0, 3).join(", ")}
                   {c.keywords.length > 3 && ` +${c.keywords.length - 3}`}
                 </td>
-                <td>{c.location_name ?? c.location_code}</td>
+                <td>{countryName(c.country_code ?? inferCountry(c.location_name, c.location_code))}</td>
+                <td>{c.location_name ?? c.location_code ?? <span className="muted">tout le pays</span>}</td>
                 <td className="num">{c.depth}</td>
                 <td>
                   {SCHEDULE_LABELS[c.schedule]}
@@ -75,7 +78,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             ))}
             {campaigns.length === 0 && (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={8} className="muted">
                   Aucune campagne pour l&apos;instant — créez-en une ci-dessous.
                 </td>
               </tr>

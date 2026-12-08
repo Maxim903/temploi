@@ -25,7 +25,7 @@ Application Next.js prête à être déployée sur **Vercel**.
 
 ## Fonctionnement
 
-1. **Campagne** = une liste de mots-clés + localisation, langue, profondeur (10–200 résultats),
+1. **Campagne** = une liste de mots-clés + **pays** (+ ville/région optionnelle), langue (par défaut celle du pays), profondeur (10–200 résultats),
    type de contrat, rayon, priorité et planification (manuel / horaire / quotidien / hebdo).
 2. **Lancement** (bouton, CLI ou planification) : un `task_post` par mot-clé (par lots de 100).
    La réponse `task_post` est déposée dans `gs://$GCS_BUCKET/$GCS_PREFIX/task_post/AAAA-MM-JJ/run-<id>.json`.
@@ -47,7 +47,7 @@ Créés automatiquement (région `BQ_LOCATION`, `US` par défaut) au premier usa
 
 | Objet | Contenu |
 |---|---|
-| `sightings` | Table partitionnée par jour (`collected_at`), clusterisée par `campaign_id, job_id`. Une ligne par offre et par collecte : titre, employeur, lieu, source, contrat, salaire brut + `salary_annual_min/max` estimés, rang, mot-clé, campagne, `raw_uri` vers le JSON brut. |
+| `sightings` | Table partitionnée par jour (`collected_at`), clusterisée par `campaign_id, job_id`. Une ligne par offre et par collecte : pays, titre, employeur, lieu, source, contrat, salaire brut + `salary_annual_min/max` estimés, rang, mot-clé, campagne, `raw_uri` vers le JSON brut. |
 | `v_sightings` | Vue dédoublonnée par `(task_id, job_id)` — à utiliser pour toute requête. |
 | `v_offers` | Une ligne par offre : dernier état connu, `first_seen_at`, `last_seen_at`, `days_seen`, `best_rank`, mots-clés, campagnes. |
 
@@ -62,6 +62,17 @@ Pour recharger l'historique déjà présent dans le bucket :
 npm run jobs -- backfill-bq            # 1 job de chargement de tous les NDJSON (gratuit)
 npm run jobs -- backfill-bq --rebuild  # régénère les NDJSON depuis les réponses brutes puis insère
 ```
+
+## Pays
+
+Chaque campagne cible un pays (liste dans `lib/countries.ts`). Sans ville, la recherche couvre tout le pays
+(`location_code` DataForSEO du pays = 2000 + code ISO numérique, ex. France 2250, États-Unis 2840).
+Le pays est enregistré sur chaque offre (`country_code` dans BigQuery) : le tableau de bord, la page Offres
+et l'export CSV se filtrent par pays, et sans filtre un classement « Pays » compare les volumes.
+Les salaires (médiane, histogramme) sont affichés dans la devise la plus fréquente de la sélection
+(ex. USD pour les États-Unis), pour ne jamais mélanger les devises.
+Pour comparer un même métier entre pays, créez une campagne par pays avec les mêmes mots-clés
+(dans la langue locale).
 
 ## Pages
 
@@ -91,13 +102,13 @@ Copiez `.env.example` en `.env.local` et remplissez :
 ### Préparer Google Cloud (bucket + BigQuery)
 
 ```bash
-PROJET=mon-projet
+PROJET=test-barometre-juridique
 SA=temploi@$PROJET.iam.gserviceaccount.com
 gcloud services enable bigquery.googleapis.com storage.googleapis.com --project=$PROJET
-gcloud storage buckets create gs://mon-bucket-temploi --location=US --project=$PROJET
+# (bucket déjà créé : gs://temploijob)
 gcloud iam service-accounts create temploi --project=$PROJET
-gcloud storage buckets add-iam-policy-binding gs://mon-bucket-temploi --member=serviceAccount:$SA --role=roles/storage.objectCreator
-gcloud storage buckets add-iam-policy-binding gs://mon-bucket-temploi --member=serviceAccount:$SA --role=roles/storage.objectViewer
+gcloud storage buckets add-iam-policy-binding gs://temploijob --member=serviceAccount:$SA --role=roles/storage.objectCreator
+gcloud storage buckets add-iam-policy-binding gs://temploijob --member=serviceAccount:$SA --role=roles/storage.objectViewer
 gcloud projects add-iam-policy-binding $PROJET --member=serviceAccount:$SA --role=roles/bigquery.dataEditor
 gcloud projects add-iam-policy-binding $PROJET --member=serviceAccount:$SA --role=roles/bigquery.jobUser
 gcloud iam service-accounts keys create key.json --iam-account=$SA
@@ -122,7 +133,8 @@ npm run jobs -- bq-setup                                # crée le dataset, la t
 npm run jobs -- list                                    # liste les campagnes
 npm run jobs -- launch 3                                # lance la campagne #3
 npm run jobs -- launch --keyword "data analyst" --keyword "développeur react" \
-  --location "Paris,Ile-de-France,France" --depth 50 --type fulltime   # campagne ad hoc
+  --country FR --location "Paris,Ile-de-France,France" --depth 50 --type fulltime   # campagne ad hoc
+npm run jobs -- launch --keyword "data analyst" --country US          # tout le pays, langue auto
 npm run jobs -- wait                                    # collecte en boucle jusqu'à la fin
 npm run jobs -- sync                                    # une passe de collecte
 npm run jobs -- due                                     # lance les campagnes planifiées échues

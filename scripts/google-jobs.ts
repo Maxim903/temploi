@@ -3,8 +3,8 @@
  *
  *   npm run jobs -- list                              liste les campagnes
  *   npm run jobs -- launch <campaignId>               lance une campagne
- *   npm run jobs -- launch --keyword "data analyst" [--keyword ...] [--location "Paris,Ile-de-France,France"]
- *                          [--language fr] [--depth 50] [--type fulltime] [--radius 30]
+ *   npm run jobs -- launch --keyword "data analyst" [--keyword ...] [--country FR]
+ *                          [--location "Paris,Ile-de-France,France"] [--language fr] [--depth 50] [--type fulltime] [--radius 30]
  *                                                    crée une campagne ad hoc puis la lance
  *   npm run jobs -- sync                              collecte les tâches en attente (une passe)
  *   npm run jobs -- wait [--timeout 900]              collecte en boucle jusqu'à ce qu'il n'y ait plus de tâches
@@ -17,6 +17,7 @@
 import "./env";
 import { parseArgs } from "node:util";
 import { getSql, ensureSchema } from "../lib/db";
+import { getCountry, inferCountry } from "../lib/countries";
 import { getUserData } from "../lib/dataforseo";
 import { checkBucket } from "../lib/storage";
 import { checkBigQuery, ensureBigQuery, ref } from "../lib/bigquery";
@@ -28,7 +29,8 @@ const { positionals, values } = parseArgs({
     keyword: { type: "string", multiple: true },
     location: { type: "string" },
     "location-code": { type: "string" },
-    language: { type: "string", default: "fr" },
+    language: { type: "string" },
+    country: { type: "string" },
     depth: { type: "string", default: "10" },
     type: { type: "string", multiple: true },
     radius: { type: "string" },
@@ -50,7 +52,8 @@ async function main() {
           id: c.id,
           nom: c.name,
           mots_cles: c.keywords.length,
-          lieu: c.location_name ?? c.location_code,
+          pays: c.country_code,
+          lieu: c.location_name ?? c.location_code ?? "(pays)",
           planif: c.schedule,
           actif: c.active,
           dernier: c.last_run_at?.toISOString() ?? "-",
@@ -63,12 +66,15 @@ async function main() {
       if (Number.isNaN(id)) {
         const keywords = values.keyword ?? [];
         if (!keywords.length) throw new Error("Indiquez un id de campagne ou au moins un --keyword");
+        const locationCode = values["location-code"] ? Number(values["location-code"]) : null;
+        const country = (values.country ?? inferCountry(values.location, locationCode) ?? "FR").toUpperCase();
         id = await createCampaign({
           name: values.name ?? `CLI : ${keywords.join(", ").slice(0, 60)}`,
           keywords,
-          location_name: values.location ?? (values["location-code"] ? null : "France"),
-          location_code: values["location-code"] ? Number(values["location-code"]) : null,
-          language_code: values.language ?? "fr",
+          country_code: country,
+          location_name: values.location ?? null,
+          location_code: locationCode,
+          language_code: values.language ?? getCountry(country)?.lang ?? "fr",
           depth: Number(values.depth ?? 10),
           employment_type: values.type ?? [],
           location_radius: values.radius ? Number(values.radius) : null,

@@ -3,7 +3,8 @@ import { BarList, Histogram, Stat } from "@/components/Charts";
 import { StatusBadge, fmtDate } from "@/components/Flash";
 import { LineChart } from "@/components/LineChart";
 import { SubmitButton } from "@/components/SubmitButton";
-import { getAnalytics } from "@/lib/analytics";
+import { getAnalytics, listDataCountries } from "@/lib/analytics";
+import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
 import { getOpsKpi, listRuns } from "@/lib/stats";
 import { refreshAnalyticsAction } from "./actions";
@@ -12,23 +13,27 @@ export const dynamic = "force-dynamic";
 
 const nf = new Intl.NumberFormat("fr-FR");
 const usd = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 });
-const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sp = await searchParams;
   const campaignId = sp.campaign ? Number(sp.campaign) : 0;
   const days = [7, 30, 90, 365].includes(Number(sp.days)) ? Number(sp.days) : 30;
+  const country = (sp.country ?? "").toUpperCase();
 
-  const [campaigns, ops, runs, analytics] = await Promise.all([
+  const [campaigns, ops, runs, dataCountries, analytics] = await Promise.all([
     listCampaigns(),
     getOpsKpi(campaignId || null),
     listRuns(campaignId || null, 6),
-    getAnalytics(campaignId, days).then(
+    listDataCountries().catch(() => [] as string[]),
+    getAnalytics(campaignId, days, country).then(
       (a) => ({ ok: true as const, a }),
       (e: Error) => ({ ok: false as const, error: e.message }),
     ),
   ]);
   const period = `${days} j`;
+  const countryCodes = [...new Set([...campaigns.map((c) => c.country_code).filter(Boolean), ...dataCountries])] as string[];
+  countryCodes.sort((a, b) => countryName(a).localeCompare(countryName(b), "fr"));
+  const qs = new URLSearchParams({ campaign: sp.campaign ?? "", country, days: String(days) }).toString();
 
   return (
     <>
@@ -36,7 +41,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <h1>Tableau de bord</h1>
         <div className="actions">
           <form className="filters">
-            <select name="campaign" defaultValue={sp.campaign ?? ""}>
+            <select name="country" defaultValue={country} aria-label="Pays">
+              <option value="">Tous les pays</option>
+              {countryCodes.map((c) => (
+                <option key={c} value={c}>
+                  {countryName(c)}
+                </option>
+              ))}
+            </select>
+            <select name="campaign" defaultValue={sp.campaign ?? ""} aria-label="Campagne">
               <option value="">Toutes les campagnes</option>
               {campaigns.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -53,7 +66,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <button className="btn btn-sm">Filtrer</button>
           </form>
           <form action={refreshAnalyticsAction} className="refresh">
-            <input type="hidden" name="back" value={`/?campaign=${sp.campaign ?? ""}&days=${days}`} />
+            <input type="hidden" name="back" value={`/?${qs}`} />
             <SubmitButton className="btn btn-ghost btn-sm" pendingText="…">
               ↻ Rafraîchir
             </SubmitButton>
@@ -67,7 +80,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <Link href="/campaigns">Campagnes</Link> (« Vérifier les connexions »).
         </div>
       ) : (
-        <Analytics a={analytics.a} period={period} days={days} />
+        <Analytics a={analytics.a} period={period} days={days} country={country} />
       )}
 
       <div className="stats">
@@ -108,8 +121,26 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   );
 }
 
-function Analytics({ a, period, days }: { a: Awaited<ReturnType<typeof getAnalytics>>; period: string; days: number }) {
+function Analytics({
+  a,
+  period,
+  days,
+  country,
+}: {
+  a: Awaited<ReturnType<typeof getAnalytics>>;
+  period: string;
+  days: number;
+  country: string;
+}) {
   const k = a.kpi;
+  const money = (v: number) => {
+    try {
+      return new Intl.NumberFormat("fr-FR", { style: "currency", currency: k.salary_currency, maximumFractionDigits: 0 }).format(v);
+    } catch {
+      return `${nf.format(Math.round(v))} ${k.salary_currency}`;
+    }
+  };
+  const byCountry = a.tops.country.map((c) => ({ ...c, label: c.label === "(non renseigné)" ? c.label : countryName(c.label) }));
   const delta = k.new_prev > 0 ? { value: ((k.new_period - k.new_prev) / k.new_prev) * 100, label: `vs ${period} précédents` } : null;
   return (
     <>
@@ -119,7 +150,7 @@ function Analytics({ a, period, days }: { a: Awaited<ReturnType<typeof getAnalyt
         <Stat label={`Employeurs (${period})`} value={nf.format(k.employers)} sub={`${nf.format(k.sources)} sources de diffusion`} />
         <Stat
           label="Salaire annuel médian"
-          value={k.median_salary ? eur.format(k.median_salary) : "—"}
+          value={k.median_salary ? money(k.median_salary) : "—"}
           sub={k.salary_share !== null ? `${Math.round((k.salary_share ?? 0) * 100)} % des offres affichent un salaire` : undefined}
         />
       </div>
@@ -134,6 +165,7 @@ function Analytics({ a, period, days }: { a: Awaited<ReturnType<typeof getAnalyt
       />
 
       <div className="grid-3c">
+        {!country && <BarList title="Pays" subtitle="offres actives — comparaison" data={byCountry} />}
         <BarList title="Top employeurs" subtitle="offres actives" data={a.tops.employer} />
         <BarList title="Sources de diffusion" subtitle="offres actives" data={a.tops.source} />
         <BarList title="Localisations" subtitle="offres actives" data={a.tops.location} />
@@ -142,7 +174,11 @@ function Analytics({ a, period, days }: { a: Awaited<ReturnType<typeof getAnalyt
         <BarList title="Durée de visibilité" subtitle={`offres apparues sur ${days} j`} data={a.lifetime} />
       </div>
 
-      <Histogram title="Salaires annuels estimés" subtitle="milieu de fourchette, offres en € · tranches de 5 k€" data={a.salary} />
+      <Histogram
+        title="Salaires annuels estimés"
+        subtitle={`milieu de fourchette · offres en ${k.salary_currency}${country ? "" : " (devise la plus fréquente)"} · tranches de 5 k`}
+        data={a.salary}
+      />
       <p className="muted small">
         Source : BigQuery · données mises à jour le {new Date(a.refreshedAt).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })} (cache 5 min)
       </p>

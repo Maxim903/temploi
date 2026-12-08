@@ -1,4 +1,5 @@
 import { saveCampaignAction } from "@/app/actions";
+import { COUNTRIES } from "@/lib/countries";
 import { EMPLOYMENT_TYPES, SCHEDULE_LABELS, type Campaign } from "@/lib/types";
 import { SubmitButton } from "./SubmitButton";
 
@@ -33,20 +34,34 @@ export function CampaignForm({ campaign }: { campaign?: Campaign }) {
           placeholder={"data analyst\ndéveloppeur react\nchef de projet digital"}
         />
       </label>
-      <div className="grid-3">
+      <div className="grid-4">
         <label>
-          Localisation (location_name)
-          <input name="location_name" defaultValue={c?.location_name ?? "France"} placeholder="Paris,Ile-de-France,France" />
+          Pays
+          <select name="country_code" defaultValue={c?.country_code ?? "FR"} required>
+            {COUNTRIES.map((k) => (
+              <option key={k.code} value={k.code}>
+                {k.name}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
-          ou code (location_code)
-          <input name="location_code" type="number" defaultValue={c?.location_code ?? ""} placeholder="2250 = France" />
+          Ville / région (optionnel)
+          <input name="location_name" defaultValue={c?.location_name ?? ""} placeholder="Paris,Ile-de-France,France" />
         </label>
         <label>
-          Langue
-          <input name="language_code" defaultValue={c?.language_code ?? "fr"} />
+          ou location_code (optionnel)
+          <input name="location_code" type="number" defaultValue={c?.location_code ?? ""} placeholder="ex. 1006094" />
+        </label>
+        <label>
+          Langue (vide = celle du pays)
+          <input name="language_code" defaultValue={c?.language_code ?? ""} placeholder="auto" />
         </label>
       </div>
+      <p className="muted small">
+        Sans ville ni code, la recherche couvre tout le pays. La ville doit être au format DataForSEO
+        (« Ville,Région,Pays » en anglais) et appartenir au pays choisi.
+      </p>
       <div className="grid-3">
         <label>
           Profondeur (résultats, 10–200)

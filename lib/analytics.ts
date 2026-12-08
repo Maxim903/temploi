@@ -15,14 +15,22 @@ function base() {
     s AS (
       SELECT * FROM ${ref("v_sightings")}
       WHERE (@campaign = 0 OR campaign_id = @campaign)
+        AND (@country = '' OR country_code = @country)
     ),
     o AS (
       SELECT job_id, MIN(collected_at) AS first_seen, MAX(collected_at) AS last_seen,
         ARRAY_AGG(STRUCT(employer_name, source_name, location, contract_type, salary_annual_min,
-          salary_annual_max, salary_currency) ORDER BY collected_at DESC LIMIT 1)[OFFSET(0)] AS l
+          salary_annual_max, salary_currency, country_code) ORDER BY collected_at DESC LIMIT 1)[OFFSET(0)] AS l
       FROM s GROUP BY job_id
     ),
-    p AS (SELECT TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @days DAY) AS start)`;
+    p AS (SELECT TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @days DAY) AS start),
+    -- devise de référence des salaires : la plus fréquente parmi les offres actives filtrées
+    cur AS (
+      SELECT IFNULL(ANY_VALUE(c HAVING MAX n), 'EUR') AS c FROM (
+        SELECT l.salary_currency AS c, COUNT(*) AS n FROM o CROSS JOIN p
+        WHERE last_seen >= p.start AND l.salary_currency IS NOT NULL AND l.salary_annual_min IS NOT NULL
+        GROUP BY 1)
+    )`;
 }
 
 export interface Kpi {
@@ -34,12 +42,13 @@ export interface Kpi {
   sources: number;
   median_salary: number | null;
   salary_share: number | null;
+  salary_currency: string;
 }
 
 export interface Analytics {
   kpi: Kpi;
   daily: { day: string; seen: number; new: number }[];
-  tops: Record<"employer" | "source" | "location" | "contract" | "keyword", Count[]>;
+  tops: Record<"employer" | "source" | "location" | "contract" | "keyword" | "country", Count[]>;
   salary: Count[];
   lifetime: Count[];
   refreshedAt: string;
@@ -62,10 +71,11 @@ export function analyticsSql() {
        COUNTIF(last_seen >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)) AS active_7d,
        COUNT(DISTINCT IF(last_seen >= p.start, l.employer_name, NULL)) AS employers,
        COUNT(DISTINCT IF(last_seen >= p.start, l.source_name, NULL)) AS sources,
-       APPROX_QUANTILES(IF(last_seen >= p.start AND l.salary_currency = 'EUR',
+       APPROX_QUANTILES(IF(last_seen >= p.start AND l.salary_currency = cur.c,
          (l.salary_annual_min + l.salary_annual_max) / 2, NULL), 2 IGNORE NULLS)[SAFE_OFFSET(1)] AS median_salary,
-       SAFE_DIVIDE(COUNTIF(last_seen >= p.start AND l.salary_annual_min IS NOT NULL), COUNTIF(last_seen >= p.start)) AS salary_share
-     FROM o CROSS JOIN p`,
+       SAFE_DIVIDE(COUNTIF(last_seen >= p.start AND l.salary_annual_min IS NOT NULL), COUNTIF(last_seen >= p.start)) AS salary_share,
+       ANY_VALUE(cur.c) AS salary_currency
+     FROM o CROSS JOIN p CROSS JOIN cur`,
     daily: `WITH ${base()},
      cal AS (SELECT dt FROM UNNEST(GENERATE_DATE_ARRAY(
        DATE_SUB(CURRENT_DATE('Europe/Paris'), INTERVAL (@days - 1) DAY), CURRENT_DATE('Europe/Paris'))) AS dt),
@@ -83,12 +93,13 @@ export function analyticsSql() {
        top("location", "l.location"),
        top("contract", "l.contract_type"),
        top("keyword", "keyword", "sp"),
+       top("country", "l.country_code"),
      ].join(" UNION ALL ")}`,
     salary: `WITH ${base()}
      SELECT CAST(LEAST(GREATEST(FLOOR((l.salary_annual_min + l.salary_annual_max) / 2 / 5000) * 5, 15), 100) AS INT64) AS k,
        COUNT(*) AS value
-     FROM o CROSS JOIN p
-     WHERE last_seen >= p.start AND l.salary_currency = 'EUR' AND l.salary_annual_min IS NOT NULL
+     FROM o CROSS JOIN p CROSS JOIN cur
+     WHERE last_seen >= p.start AND l.salary_currency = cur.c AND l.salary_annual_min IS NOT NULL
      GROUP BY k ORDER BY k`,
     lifetime: `WITH ${base()}
      SELECT CASE
@@ -103,8 +114,8 @@ export function analyticsSql() {
   };
 }
 
-async function fetchAnalytics(campaignId: number, days: number): Promise<Analytics> {
-  const params = { campaign: campaignId, days };
+async function fetchAnalytics(campaignId: number, days: number, country = ""): Promise<Analytics> {
+  const params = { campaign: campaignId, days, country };
   const q = analyticsSql();
   const kpiQ = query<Kpi>(q.kpi, params);
   const dailyQ = query<{ day: string; seen_count: number; new_count: number }>(q.daily, params);
@@ -114,20 +125,26 @@ async function fetchAnalytics(campaignId: number, days: number): Promise<Analyti
 
   const [[kpi], daily, tops, salaryRows, lifetimeRows] = await Promise.all([kpiQ, dailyQ, topsQ, salaryQ, lifetimeQ]);
 
-  const grouped: Analytics["tops"] = { employer: [], source: [], location: [], contract: [], keyword: [] };
+  const grouped: Analytics["tops"] = { employer: [], source: [], location: [], contract: [], keyword: [], country: [] };
   for (const r of tops) grouped[r.dim].push({ label: r.label, value: Number(r.value) });
   for (const k of Object.keys(grouped) as (keyof Analytics["tops"])[]) grouped[k].sort((a, b) => b.value - a.value);
 
   const salaryMap = new Map(salaryRows.map((r) => [Number(r.k), Number(r.value)]));
   const salary: Count[] = [];
+  const unit = `k ${currencySymbol(kpi?.salary_currency ?? "EUR")}`;
   for (let k = 15; k <= 100; k += 5) {
-    const label = k === 15 ? "< 20 k€" : k === 100 ? "≥ 100 k€" : `${k}–${k + 5} k€`;
+    const label = k === 15 ? `< 20 ${unit}` : k === 100 ? `≥ 100 ${unit}` : `${k}–${k + 5} ${unit}`;
     salary.push({ label, value: salaryMap.get(k) ?? 0 });
   }
   const lifeMap = new Map(lifetimeRows.map((r) => [r.label, Number(r.value)]));
 
   return {
-    kpi: Object.fromEntries(Object.entries(kpi ?? {}).map(([k, v]) => [k, v === null ? null : Number(v)])) as unknown as Kpi,
+    kpi: {
+      ...(Object.fromEntries(
+        Object.entries(kpi ?? {}).map(([k, v]) => [k, v === null || typeof v === "string" ? v : Number(v)]),
+      ) as unknown as Kpi),
+      salary_currency: kpi?.salary_currency ?? "EUR",
+    },
     daily: daily.map((d) => ({ day: d.day, seen: Number(d.seen_count), new: Number(d.new_count) })),
     tops: grouped,
     salary,
@@ -136,7 +153,19 @@ async function fetchAnalytics(campaignId: number, days: number): Promise<Analyti
   };
 }
 
-export const getAnalytics = unstable_cache(fetchAnalytics, ["analytics-v1"], CACHE);
+export function currencySymbol(code: string): string {
+  try {
+    return (
+      new Intl.NumberFormat("fr-FR", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" })
+        .formatToParts(0)
+        .find((p) => p.type === "currency")?.value ?? code
+    );
+  } catch {
+    return code;
+  }
+}
+
+export const getAnalytics = unstable_cache(fetchAnalytics, ["analytics-v2"], CACHE);
 
 // ------------------------------------------------------------------ offres
 
@@ -150,10 +179,12 @@ export interface OfferRow {
   salary: string | null;
   salary_annual_min: number | null;
   salary_annual_max: number | null;
+  salary_currency: string | null;
   contract_type: string | null;
   time_ago: string | null;
   keyword: string | null;
   campaign_name: string | null;
+  country_code: string | null;
   sightings: number;
   days_seen: number;
   best_rank: number | null;
@@ -163,6 +194,7 @@ export interface OfferRow {
 
 export interface OfferFilters {
   q?: string;
+  country?: string;
   campaignId?: number | null;
   source?: string;
   since?: number;
@@ -171,12 +203,14 @@ export interface OfferFilters {
 async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
   const rows = await query<OfferRow & { total: number }>(
     `SELECT job_id, title, employer_name, location, source_name, source_url, salary, salary_annual_min,
-       salary_annual_max, contract_type, time_ago, keyword, campaign_name, sightings, days_seen, best_rank,
+       salary_annual_max, salary_currency, contract_type, time_ago, keyword, campaign_name, country_code, sightings,
+       days_seen, best_rank,
        FORMAT_TIMESTAMP('%FT%TZ', first_seen_at) AS first_seen_at,
        FORMAT_TIMESTAMP('%FT%TZ', last_seen_at) AS last_seen_at,
        COUNT(*) OVER () AS total
      FROM ${ref("v_offers")}
      WHERE (@campaign = 0 OR @campaign IN UNNEST(campaign_ids))
+       AND (@country = '' OR @country IN UNNEST(countries))
        AND (@q = '' OR STRPOS(LOWER(CONCAT(IFNULL(title, ''), ' ', IFNULL(employer_name, ''), ' ', IFNULL(location, ''))), LOWER(@q)) > 0)
        AND (@source = '' OR source_name = @source)
        AND (@since = 0 OR first_seen_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @since DAY))
@@ -184,6 +218,7 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
      LIMIT @limit OFFSET @offset`,
     {
       campaign: f.campaignId ?? 0,
+      country: (f.country ?? "").toUpperCase(),
       q: f.q ?? "",
       source: f.source ?? "",
       since: f.since ?? 0,
@@ -194,7 +229,7 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
   return { rows: rows.map(({ total: _t, ...r }) => r as OfferRow), total: Number(rows[0]?.total ?? 0) };
 }
 
-export const searchOffers = unstable_cache(fetchOffers, ["offers-v1"], CACHE);
+export const searchOffers = unstable_cache(fetchOffers, ["offers-v2"], CACHE);
 export { fetchOffers as searchOffersUncached };
 
 export const listSources = unstable_cache(
@@ -205,5 +240,17 @@ export const listSources = unstable_cache(
     return rows.map((r) => r.s);
   },
   ["sources-v1"],
+  CACHE,
+);
+
+/** Pays présents dans les données (pour les filtres). */
+export const listDataCountries = unstable_cache(
+  async (): Promise<string[]> => {
+    const rows = await query<{ c: string }>(
+      `SELECT DISTINCT country_code AS c FROM ${ref("v_sightings")} WHERE country_code IS NOT NULL ORDER BY c`,
+    );
+    return rows.map((r) => r.c);
+  },
+  ["countries-v1"],
   CACHE,
 );

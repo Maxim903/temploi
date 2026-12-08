@@ -1,0 +1,77 @@
+/**
+ * Dépôt des réponses brutes DataForSEO dans un bucket Google Cloud Storage.
+ *
+ * Arborescence :
+ *   gs://$GCS_BUCKET/$GCS_PREFIX/task_post/YYYY-MM-DD/run-<runId>.json
+ *   gs://$GCS_BUCKET/$GCS_PREFIX/task_get/YYYY-MM-DD/campaign-<id>/<taskId>.json
+ */
+import { Storage } from "@google-cloud/storage";
+
+let client: Storage | null = null;
+
+export function gcsEnabled(): boolean {
+  return Boolean(process.env.GCS_BUCKET);
+}
+
+function credentials() {
+  const raw = process.env.GCP_SERVICE_ACCOUNT_KEY?.trim();
+  if (!raw) return undefined; // fallback : Application Default Credentials (gcloud / GOOGLE_APPLICATION_CREDENTIALS)
+  const jsonText = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+  const key = JSON.parse(jsonText) as { client_email: string; private_key: string; project_id?: string };
+  return key;
+}
+
+function getClient(): Storage {
+  if (!client) {
+    const key = credentials();
+    client = key
+      ? new Storage({
+          projectId: key.project_id,
+          credentials: { client_email: key.client_email, private_key: key.private_key },
+        })
+      : new Storage();
+  }
+  return client;
+}
+
+function prefix(): string {
+  return (process.env.GCS_PREFIX ?? "dataforseo/google_jobs").replace(/^\/+|\/+$/g, "");
+}
+
+function day(d = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Écrit un objet JSON et retourne son URI gs://, ou null si GCS n'est pas configuré. */
+export async function putJson(relativePath: string, data: unknown): Promise<string | null> {
+  const bucketName = process.env.GCS_BUCKET;
+  if (!bucketName) return null;
+  const path = [prefix(), relativePath].filter(Boolean).join("/");
+  await getClient()
+    .bucket(bucketName)
+    .file(path)
+    .save(JSON.stringify(data), {
+      contentType: "application/json; charset=utf-8",
+      resumable: false,
+    });
+  return `gs://${bucketName}/${path}`;
+}
+
+export function taskPostPath(runId: number): string {
+  return `task_post/${day()}/run-${runId}.json`;
+}
+
+export function taskGetPath(campaignId: number | null, taskId: string): string {
+  return `task_get/${day()}/campaign-${campaignId ?? "none"}/${taskId}.json`;
+}
+
+/** Vérifie l'accès en écriture au bucket en déposant un petit fichier de test. */
+export async function checkBucket(): Promise<{ ok: boolean; message: string }> {
+  if (!process.env.GCS_BUCKET) return { ok: false, message: "GCS_BUCKET non défini" };
+  try {
+    const uri = await putJson("_healthcheck.json", { checked_at: new Date().toISOString() });
+    return { ok: true, message: `écriture OK (${uri})` };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}

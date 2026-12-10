@@ -221,3 +221,18 @@ ul.tight li { margin: 2px 0; }
 .table.apps td { vertical-align: middle; }
 .top-gap { margin-top: 12px; }
 .preview iframe { width: 100%; height: 900px; border: 1px solid var(--border); border-radius: 8px; background: #e9e9e6; }
+
+/* analyse */
+.section-title { margin: 8px 0 0; }
+.pitch { font-style: italic; border-left: 3px solid var(--accent); padding-left: 10px; }
+.prob { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-size: 12px; }
+.prob-track { width: 70px; height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; }
+.prob-bar { display: block; height: 100%; background: var(--text-2); }
+.prob-bar.tier-tres_probable { background: var(--ok); }
+.prob-bar.tier-probable { background: var(--accent); }
+.tier-badge-tres_probable { background: var(--ok-bg); color: var(--ok); }
+.tier-badge-probable { background: var(--track); color: var(--accent); }
+.tier-badge-possible { background: var(--track); color: var(--text-2); }
+.score { font-weight: 600; font-variant-numeric: tabular-nums; }
+.score-hi { color: var(--ok); } .score-mid { color: var(--warn); } .score-lo { color: var(--err); }
+ol.tight { margin: 0 0 12px; padding-left: 18px; } ol.tight li { margin: 4px 0; }

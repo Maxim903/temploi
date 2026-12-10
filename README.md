@@ -84,7 +84,7 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
 | `/runs` | Exécutions et tâches (statut, coût, lien vers le JSON dans le bucket), collecte manuelle |
 | `/jobs` | Offres (BigQuery `v_offers`) avec recherche / filtres, pagination et **export CSV** |
 | `/candidatures` | Offres + à côté de chacune un **CV** et une **lettre de motivation** adaptés (PDF imprimable et Word), générés par l'agent. Filtres pays, domaine, campagne, état. |
-| `/candidatures/:id` | Options (langue, design, longueur, instructions), aperçu, choix de forme appliqués, mots-clés couverts, écarts avec l'offre |
+| `/candidatures/:id` | Analyse (adéquation, mots-clés ATS avec probabilité, pitch, entretien), options (langue, design, longueur, instructions), aperçu, couverture ATS, écarts avec l'offre |
 | `/contenus` | **Contenu des offres** : annonce complète récupérée par l'agent + données structurées (missions, profil, compétences, mots-clés ATS, domaine, séniorité, langue) |
 | `/parcours` | **Base de parcours** : identité et tout le parcours (expériences, formation, compétences, langues, réalisations, préférences…), import d'un CV PDF par l'agent |
 
@@ -98,7 +98,17 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
    de l'IA : recherche Google et lecture d'URL de Gemini). Il la structure (missions, profil, compétences, mots-clés ATS, **domaine**, séniorité, langue) → table
    Postgres `offer_contents`. Déclenchement : bouton « Récupérer » (par offre ou par page) dans `/candidatures`, ou
    automatiquement à la génération.
-3. **Génération** : un appel à l'IA rédige le CV et la lettre à partir de l'annonce et du parcours, selon les règles de
+3. **Analyse de l'offre** (bouton « Analyser l'offre », ou automatique avant la génération) → table `offer_analyses` :
+   - **matrice d'adéquation** : chaque exigence classée (technique, expérience, savoir-être, contexte, éliminatoire), avec son
+     importance et son statut face au parcours (couverte / partielle / non couverte + preuve) → **score d'adéquation** pondéré ;
+   - **hypothèse** sur ce que cherche le recruteur et **3 à 5 arguments** les plus forts, autour desquels tout est rédigé ;
+   - **mots-clés ATS** dans la forme exacte de l'annonce, avec une **probabilité** = 55 % estimation de l'IA + 45 % preuves
+     comptées dans le texte (occurrences, présence dans l'intitulé et dans les exigences) ; ≥ 80 % = « très probable » ;
+     un terme absent du texte est pénalisé (les ATS cherchent des correspondances littérales) ;
+   - **pitch de 30 secondes** et **préparation d'entretien** (questions probables + histoire STAR à raconter).
+   La rédaction impose chaque mot-clé très probable justifié par le parcours, littéralement, sans bourrage ; la page affiche
+   ensuite la **couverture ATS** du CV et de la lettre (mot-clé présent ✓ / absent ✗).
+4. **Génération** : un appel à l'IA rédige le CV et la lettre à partir de l'annonce et du parcours, selon les règles de
    `lib/conventions.ts` :
    - **pays** → langue par défaut, format (A4 / Letter), rubriques, données personnelles autorisées (pas de photo ni d'âge aux
      États-Unis, Lebenslauf tabulaire signé en Allemagne, clause RGPD en Italie / Pologne…), formules de la lettre ;

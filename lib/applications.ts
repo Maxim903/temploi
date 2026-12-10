@@ -10,6 +10,7 @@ import { fetchOfferContent, getOfferContent } from "./offer-content";
 import { completeness, getProfile, profileAsText } from "./profile";
 import { conventionsFor, defaultLanguage, defaultPaper, languageLabel } from "./conventions";
 import { countryName } from "./countries";
+import { analysisForPrompt, analysisIsFresh, analyzeOffer, getAnalysis } from "./analysis";
 
 const Entry = z.object({
   heading: z.string().describe("ex. intitulé du poste, diplôme, nom du groupe de compétences"),
@@ -121,12 +122,22 @@ Principes non négociables :
 - Véracité absolue : n'utilise QUE des faits présents dans la base de parcours (postes, dates, diplômes, chiffres, outils, langues).
   Tu peux sélectionner, réordonner, reformuler, traduire et mettre en valeur, mais jamais inventer ni gonfler. Pas de chiffre inventé.
   Une exigence non couverte va dans notes.gaps, pas dans le CV.
-- Pertinence : sélectionne les expériences, compétences et réalisations les plus utiles pour cette offre ; reprends naturellement
-  les mots-clés de l'offre (ATS) quand le parcours les justifie ; adapte le titre et l'accroche au poste.
+- Pertinence (80/20) : construis le CV et la lettre autour des arguments les plus forts fournis dans <analyse> ; les éléments du parcours
+  sans rapport avec le poste sont réduits ou retirés. Adapte le titre du CV et l'accroche à l'intitulé exact du poste.
+- Mots-clés ATS (fournis dans <analyse>) :
+  · chaque mot-clé TRÈS PROBABLE justifié par le parcours (oui/partiel) doit apparaître LITTÉRALEMENT dans le CV, dans la forme exacte de
+    l'annonce (ou sa variante dans la langue du document si la langue diffère ; les noms d'outils, sigles et certifications restent tels quels),
+    au moins une fois, idéalement dans le titre/l'accroche ou la rubrique compétences ET dans une puce d'expérience qui le prouve ;
+  · les mots-clés probables justifiés sont repris quand c'est naturel ;
+  · un mot-clé non justifié par le parcours (non) n'apparaît JAMAIS : il va dans notes.gaps ;
+  · pas de bourrage : 1 à 3 occurrences par terme, en texte normal et visible.
+- Puces d'expérience : verbe d'action + contexte + résultat chiffré quand le parcours fournit le chiffre (méthode CAR/STAR, invisible).
 - Forme : applique strictement les usages du pays, de la langue et du domaine fournis (structure, rubriques, données personnelles,
   longueur, formules, format de date). Les deux documents sont entièrement rédigés dans la langue demandée.
-- Lettre : personnalisée (entreprise, enjeux du poste, missions citées), preuves concrètes tirées du parcours, pas de clichés ni de
-  répétition du CV, longueur conforme à l'usage du pays (1 page). Si un nom de contact est connu, l'utiliser dans l'appel.
+- Lettre : le message clé (pourquoi je suis la bonne personne pour CE poste) dès le premier paragraphe. Progression invisible :
+  le contexte de l'entreprise → l'enjeu du poste (hypothèse de <analyse>) → mes 2-3 preuves les plus fortes → la suite (entretien).
+  Elle reprend naturellement 2 à 4 mots-clés très probables. Personnalisée (entreprise, missions citées), sans clichés, sans répéter le CV,
+  sans jargon de méthode, longueur conforme à l'usage du pays (1 page). Si un nom de contact est connu, l'utiliser dans l'appel.
 - Pas de placeholders du type [Nom] : si une information manque (adresse de l'entreprise…), omets la ligne.
 - Le design est choisi parmi : classique, moderne, compact (ATS), tabulaire (dates à gauche, usage germanique).
 - Sections du CV : dans l'ordre d'affichage voulu ; pour les compétences, une entrée par groupe (heading = groupe, text = éléments).
@@ -160,6 +171,11 @@ export async function generateApplication(jobId: string, options: ApplicationOpt
   const lang = options.language || defaultLanguage(country);
   const domain = content.domain;
 
+  // analyse de l'offre (réutilisée si le parcours et l'annonce n'ont pas changé)
+  let analysis = await getAnalysis(jobId);
+  const analyzedNow = !(await analysisIsFresh(analysis, content, lang));
+  if (analyzedNow) analysis = await analyzeOffer(jobId, { language: lang });
+
   await sql`
     INSERT INTO applications (job_id, status, options, model)
     VALUES (${jobId}, 'pending', ${sql.json(options as never)}, ${model()})
@@ -176,7 +192,6 @@ export async function generateApplication(jobId: string, options: ApplicationOpt
     `Séniorité : ${content.seniority ?? ""} ; domaine : ${domain ?? ""}`,
     d?.contact_name ? `Contact : ${d.contact_name}` : "",
     d?.application_instructions ? `Modalités : ${d.application_instructions}` : "",
-    d?.ats_keywords?.length ? `Mots-clés ATS : ${d.ats_keywords.join(", ")}` : "",
     "",
     "Annonce complète :",
     content.content ?? "",
@@ -195,6 +210,7 @@ Date du jour : ${today} (à écrire au format local de la langue)
 ${options.instructions ? `Instructions du candidat : ${options.instructions}` : ""}
 </parametres>`,
     `<offre>\n${offerBlock}\n</offre>`,
+    `<analyse>\n${analysisForPrompt(analysis!.data)}\n</analyse>`,
     `<base_de_parcours>\n${profileAsText(profile)}\n</base_de_parcours>`,
     "Rédige le CV et la lettre de motivation pour cette offre.",
   ].join("\n\n");
@@ -205,7 +221,7 @@ ${options.instructions ? `Instructions du candidat : ${options.instructions}` : 
       text: request,
       schema: ApplicationSchema,
       // si l'annonce vient d'être récupérée, on reste sous la limite de 300 s de Vercel
-      effort: fetchedNow ? "medium" : "high",
+      effort: fetchedNow || analyzedNow ? "medium" : "high",
       maxTokens: 64000,
     });
     if (options.design) data.design = options.design as ApplicationDoc["design"];

@@ -4,6 +4,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { listDataCountries, searchOffers, type OfferFilters } from "@/lib/analytics";
 import { applicationJobIds, getApplications } from "@/lib/applications";
 import { getOfferContents, jobIdsWhere } from "@/lib/offer-content";
+import { getAnalysisScores } from "@/lib/analysis";
 import { DOMAINS } from "@/lib/conventions";
 import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
@@ -59,7 +60,7 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
     error = (e as Error).message;
   }
   const ids = data.rows.map((r) => r.job_id);
-  const [contents, apps] = await Promise.all([getOfferContents(ids), getApplications(ids)]);
+  const [contents, apps, scores] = await Promise.all([getOfferContents(ids), getApplications(ids), getAnalysisScores(ids)]);
   const withoutContent = data.rows.filter((r) => contents.get(r.job_id)?.status !== "done").map((r) => r.job_id);
 
   const qs = (extra: Record<string, string | number>) => {
@@ -146,6 +147,7 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
               <th>Offre</th>
               <th>Pays</th>
               <th>Contenu</th>
+              <th className="num">Adéquation</th>
               <th>CV</th>
               <th>Lettre</th>
               <th></th>
@@ -202,6 +204,15 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
                       </form>
                     )}
                   </td>
+                  <td className="num">
+                    {scores.has(j.job_id) ? (
+                      <Link href={`/candidatures/${enc}`} className={`score score-${(scores.get(j.job_id) ?? 0) >= 70 ? "hi" : (scores.get(j.job_id) ?? 0) >= 45 ? "mid" : "lo"}`}>
+                        {scores.get(j.job_id)} %
+                      </Link>
+                    ) : (
+                      <span className="muted small">—</span>
+                    )}
+                  </td>
                   <td>{doc("cv")}</td>
                   <td>{doc("letter")}</td>
                   <td>
@@ -225,7 +236,7 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
             })}
             {data.rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   Aucune offre
                 </td>
               </tr>

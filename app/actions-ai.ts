@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { extractProfile, getProfile, mergeProfiles, profileFromForm, saveProfile } from "@/lib/profile";
-import { fetchOfferContent, fetchOfferContents } from "@/lib/offer-content";
+import { fetchOfferContent, fetchOfferContents, getOfferContent } from "@/lib/offer-content";
 import { generateApplication } from "@/lib/applications";
+import { analyzeOffer } from "@/lib/analysis";
 
 function flash(path: string, kind: "ok" | "err", msg: string): never {
   const sep = path.includes("?") ? "&" : "?";
@@ -103,5 +104,24 @@ export async function generateApplicationAction(form: FormData) {
   }
   revalidatePath("/candidatures");
   revalidatePath("/contenus");
+  flash(to, "ok", msg);
+}
+
+export async function analyzeOfferAction(form: FormData) {
+  const id = String(form.get("job_id"));
+  const to = back(form, "/candidatures");
+  const language = String(form.get("language") ?? "");
+  let msg: string;
+  try {
+    let content = await getOfferContent(id);
+    if (!content || content.status !== "done") content = await fetchOfferContent(id);
+    if (content.status !== "done") throw new Error(`Contenu de l'offre indisponible : ${content.error ?? "inconnu"}`);
+    const r = await analyzeOffer(id, { language });
+    const top = r.data.ats_keywords.filter((k) => k.tier === "tres_probable").length;
+    msg = `Analyse terminée : adéquation ${r.match_score} %, ${top} mot(s)-clé(s) ATS très probable(s)`;
+  } catch (e) {
+    flash(to, "err", (e as Error).message);
+  }
+  revalidatePath("/candidatures");
   flash(to, "ok", msg);
 }

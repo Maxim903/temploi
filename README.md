@@ -20,7 +20,7 @@ Application Next.js prête à être déployée sur **Vercel**.
                                                                             ▼
                                                      Tableau de bord, page Offres, export CSV
 
- Postgres : campagnes, exécutions, tâches (pilotage uniquement)
+ Postgres : campagnes, exécutions, tâches ; base de parcours, contenu des offres, CV + lettres générés
 ```
 
 ## Fonctionnement
@@ -83,6 +83,33 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
 | `/campaigns/:id` | Édition, lancement, historique des exécutions |
 | `/runs` | Exécutions et tâches (statut, coût, lien vers le JSON dans le bucket), collecte manuelle |
 | `/jobs` | Offres (BigQuery `v_offers`) avec recherche / filtres, pagination et **export CSV** |
+| `/candidatures` | Offres + à côté de chacune un **CV** et une **lettre de motivation** adaptés (PDF imprimable et Word), générés par l'agent. Filtres pays, domaine, campagne, état. |
+| `/candidatures/:id` | Options (langue, design, longueur, instructions), aperçu, choix de forme appliqués, mots-clés couverts, écarts avec l'offre |
+| `/contenus` | **Contenu des offres** : annonce complète récupérée par l'agent + données structurées (missions, profil, compétences, mots-clés ATS, domaine, séniorité, langue) |
+| `/parcours` | **Base de parcours** : identité et tout le parcours (expériences, formation, compétences, langues, réalisations, préférences…), import d'un CV PDF par l'agent |
+
+## Agent CV + lettre de motivation (Claude)
+
+1. **Base de parcours** (`/parcours`) : saisissez tout votre parcours, en détail et chiffré, ou importez un CV PDF / un
+   profil LinkedIn (l'agent le range dans les rubriques). C'est la seule source de l'agent : il sélectionne, reformule et
+   traduit, **mais n'invente jamais** (les exigences non couvertes sont listées dans « Écarts avec l'offre »).
+2. **Contenu des offres** : pour chaque offre, l'agent télécharge la page source (données structurées `JobPosting` quand
+   elles existent), et si elle est protégée ou incomplète, retrouve l'annonce sur le web (outils `web_search` / `web_fetch`
+   de Claude). Il la structure (missions, profil, compétences, mots-clés ATS, **domaine**, séniorité, langue) → table
+   Postgres `offer_contents`. Déclenchement : bouton « Récupérer » (par offre ou par page) dans `/candidatures`, ou
+   automatiquement à la génération.
+3. **Génération** : un appel Claude rédige le CV et la lettre à partir de l'annonce et du parcours, selon les règles de
+   `lib/conventions.ts` :
+   - **pays** → langue par défaut, format (A4 / Letter), rubriques, données personnelles autorisées (pas de photo ni d'âge aux
+     États-Unis, Lebenslauf tabulaire signé en Allemagne, clause RGPD en Italie / Pologne…), formules de la lettre ;
+   - **domaine** → mise en valeur (stack technique, résultats chiffrés, publications…) et design ;
+   - **design** : classique, moderne (colonne latérale), compact ATS, tabulaire.
+   Langue, design, longueur et instructions sont modifiables par offre. Résultat stocké dans `applications` (JSON) et rendu
+   à la demande en **PDF** (page imprimable) et **Word** (`/api/documents/:id?doc=cv|letter&format=html|docx`).
+
+Modèle : `claude-opus-5-5` par défaut (`ANTHROPIC_MODEL` pour changer), avec repli automatique côté serveur en cas de refus.
+Ordre de grandeur : quelques centimes par annonce récupérée, ~0,10–0,30 $ par CV + lettre.
+Les générations durent 1 à 3 minutes : les pages concernées déclarent `maxDuration = 300` (plafond Vercel avec Fluid compute).
 
 ## Configuration
 
@@ -95,6 +122,7 @@ Copiez `.env.example` en `.env.local` et remplissez :
 | `GCS_BUCKET`, `GCS_PREFIX` | Bucket et préfixe de dépôt des réponses |
 | `GCP_SERVICE_ACCOUNT_KEY` | Clé JSON d'un compte de service (brute ou **base64**). Sans cette variable, les Application Default Credentials sont utilisées (pratique en local avec `gcloud auth application-default login`). |
 | `BQ_PROJECT_ID`, `BQ_DATASET`, `BQ_LOCATION` | Projet (défaut : celui de la clé), dataset (`temploi_google_jobs`), région (`US`) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Clé API Anthropic (agents contenu / parcours / CV + lettre) ; modèle optionnel (défaut `claude-opus-5-5`) |
 | `ADMIN_PASSWORD`, `SESSION_SECRET` | Protection de la console (la console refuse de s'ouvrir sans `ADMIN_PASSWORD`) |
 | `APP_URL`, `PINGBACK_SECRET` | URL publique + secret pour le pingback DataForSEO |
 | `CRON_SECRET` | Secret envoyé par Vercel Cron (`Authorization: Bearer …`) |

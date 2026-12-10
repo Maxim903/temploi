@@ -196,10 +196,19 @@ export async function loadFromGcs(uri: string): Promise<{ jobId: string; rows: n
 }
 
 /** Requête paramétrée. */
-export async function query<T>(sql: string, params: Record<string, unknown> = {}): Promise<T[]> {
+export async function query<T>(
+  sql: string,
+  params: Record<string, unknown> = {},
+  types?: Record<string, string | string[]>,
+): Promise<T[]> {
   await ensureBigQuery();
   const hasParams = Object.keys(params).length > 0;
-  const [rows] = await bq().query({ query: sql, ...(hasParams ? { params } : {}), location: location() });
+  const [rows] = await bq().query({
+    query: sql,
+    ...(hasParams ? { params } : {}),
+    ...(types ? { types } : {}),
+    location: location(),
+  });
   return rows as T[];
 }
 

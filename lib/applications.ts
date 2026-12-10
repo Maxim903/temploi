@@ -4,7 +4,7 @@
  */
 import * as z from "zod/v4";
 import { db } from "./db";
-import { model, structured } from "./claude";
+import { model, structured } from "./llm";
 import { getOffer } from "./analytics";
 import { fetchOfferContent, getOfferContent } from "./offer-content";
 import { completeness, getProfile, profileAsText } from "./profile";
@@ -202,7 +202,7 @@ ${options.instructions ? `Instructions du candidat : ${options.instructions}` : 
   try {
     const { data, usage } = await structured({
       system: SYSTEM,
-      content: request,
+      text: request,
       schema: ApplicationSchema,
       // si l'annonce vient d'être récupérée, on reste sous la limite de 300 s de Vercel
       effort: fetchedNow ? "medium" : "high",

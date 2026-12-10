@@ -1,7 +1,7 @@
 /** Base de parcours : tout le matériau factuel utilisé par l'agent pour rédiger CV et lettres. */
 import * as z from "zod/v4";
 import { db } from "./db";
-import { structured } from "./claude";
+import { structured } from "./llm";
 
 export const IDENTITY_FIELDS = [
   { key: "full_name", label: "Nom complet" },
@@ -127,15 +127,8 @@ Règles :
 - Les dates de naissance, nationalité, photo : seulement si présentes.`;
 
 export async function extractProfile(input: { text?: string; pdfBase64?: string }) {
-  const content: Parameters<typeof structured>[0]["content"] = [];
-  if (input.pdfBase64) {
-    content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: input.pdfBase64 } });
-  }
-  content.push({
-    type: "text",
-    text: `Extrais le parcours de ${input.pdfBase64 ? "ce document" : "ce texte"}.${input.text ? `\n\n<documents>\n${input.text}\n</documents>` : ""}`,
-  });
-  const { data } = await structured({ system: IMPORT_SYSTEM, content, schema: ImportSchema, effort: "low" });
+  const text = `Extrais le parcours de ${input.pdfBase64 ? "ce document" : "ce texte"}.${input.text ? `\n\n<documents>\n${input.text}\n</documents>` : ""}`;
+  const { data } = await structured({ system: IMPORT_SYSTEM, text, pdfBase64: input.pdfBase64, schema: ImportSchema, effort: "low" });
   return normalize(data);
 }
 

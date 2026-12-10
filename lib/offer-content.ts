@@ -2,13 +2,13 @@
  * Agent « contenu des offres » :
  *   1. lit l'offre (BigQuery v_offers) ;
  *   2. télécharge la page source (JSON-LD JobPosting si présent, sinon texte de la page) ;
- *   3. si la page est inaccessible ou trop pauvre, Claude cherche l'annonce sur le web (web_search + web_fetch) ;
- *   4. Claude structure l'annonce (missions, exigences, domaine, langue…) → Postgres offer_contents.
+ *   3. si la page est inaccessible ou trop pauvre, l'IA (Gemini par défaut) cherche l'annonce sur le web ;
+ *   4. l'IA structure l'annonce (missions, exigences, domaine, langue…) → Postgres offer_contents.
  */
 import * as z from "zod/v4";
 import { db } from "./db";
 import { getOffer } from "./analytics";
-import { structured, webResearch, type Usage } from "./claude";
+import { provider, structured, webResearch, type Usage } from "./llm";
 import { DOMAINS, SENIORITIES } from "./conventions";
 
 export interface OfferContentRow {
@@ -224,9 +224,9 @@ export async function fetchPage(url: string): Promise<{ text: string; jsonLd: bo
 
 const RESEARCH_SYSTEM = `Tu es un agent de recherche d'offres d'emploi. Ta mission : retrouver le texte COMPLET d'une annonce précise.
 Méthode :
-1. Commence par récupérer l'URL source fournie avec web_fetch.
-2. Si elle est inaccessible, tronquée ou ne contient pas l'annonce, cherche l'annonce (intitulé + employeur + lieu) avec web_search
-   puis récupère la meilleure page (site carrières de l'employeur en priorité, puis jobboards : Welcome to the Jungle, Indeed, LinkedIn, APEC, France Travail, StepStone, Glassdoor…).
+1. Commence par lire la page de l'URL source fournie.
+2. Si elle est inaccessible, tronquée ou ne contient pas l'annonce, cherche l'annonce sur le web (intitulé + employeur + lieu)
+   puis lis la meilleure page (site carrières de l'employeur en priorité, puis jobboards : Welcome to the Jungle, Indeed, LinkedIn, APEC, France Travail, StepStone, Glassdoor…).
 3. Vérifie que c'est bien le même poste (intitulé, employeur, lieu).
 Réponse finale : uniquement
 <url>URL de la page retenue</url>
@@ -289,7 +289,7 @@ export async function fetchOfferContent(jobId: string): Promise<OfferContentRow>
     const structure = async (text: string) => {
       const r = await structured({
         system: STRUCTURE_SYSTEM,
-        content: `<metadonnees>\n${meta}\n</metadonnees>\n\n<texte_source url="${fetchedUrl ?? ""}">\n${text}\n</texte_source>`,
+        text: `<metadonnees>\n${meta}\n</metadonnees>\n\n<texte_source url="${fetchedUrl ?? ""}">\n${text}\n</texte_source>`,
         schema: OfferSchema,
         effort: "low",
       });
@@ -308,7 +308,7 @@ export async function fetchOfferContent(jobId: string): Promise<OfferContentRow>
       const url = research.text.match(/<url>([\s\S]*?)<\/url>/)?.[1]?.trim() ?? null;
       if (offre && !offre.startsWith("INTROUVABLE")) {
         fetchedUrl = url;
-        method = "recherche web (Claude)";
+        method = `recherche web (${provider() === "claude" ? "Claude" : "Gemini"})`;
         raw = offre;
         data = await structure(offre);
       } else if (!data) {

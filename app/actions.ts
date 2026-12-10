@@ -14,7 +14,7 @@ import { getUserData } from "@/lib/dataforseo";
 import { checkBucket } from "@/lib/storage";
 import { ensureSchema } from "@/lib/db";
 import { checkBigQuery } from "@/lib/bigquery";
-import { checkClaude } from "@/lib/claude";
+import { checkLlm } from "@/lib/llm";
 import { BQ_CACHE_TAG } from "@/lib/analytics";
 import type { CampaignInput, Schedule } from "@/lib/types";
 import { getCountry, inferCountry } from "@/lib/countries";
@@ -153,9 +153,9 @@ export async function healthCheckAction() {
   const q = await checkBigQuery();
   if (!q.ok) ok = false;
   parts.push(`BigQuery ${q.ok ? "OK" : ":"} ${q.message}`);
-  const c = await checkClaude();
+  const c = await checkLlm();
   if (!c.ok) ok = false;
-  parts.push(`Claude ${c.ok ? "OK" : ":"} ${c.message}`);
+  parts.push(`${c.label} ${c.ok ? "OK" : ":"} ${c.message}`);
   flash("/campaigns", ok ? "ok" : "err", parts.join(" · "));
 }
 

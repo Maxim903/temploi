@@ -8,7 +8,9 @@ import { getOfferContent } from "@/lib/offer-content";
 import { DESIGNS, LANGUAGES, defaultLanguage, languageLabel } from "@/lib/conventions";
 import { countryName } from "@/lib/countries";
 import { completeness, getProfile } from "@/lib/profile";
-import { fetchContentAction, generateApplicationAction } from "../../actions-ai";
+import { analyzeOfferAction, fetchContentAction, generateApplicationAction } from "../../actions-ai";
+import { getAnalysis } from "@/lib/analysis";
+import { AnalysisView } from "@/components/AnalysisView";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -23,7 +25,13 @@ export default async function CandidaturePage({
   const { jobId } = await params;
   const id = decodeURIComponent(jobId);
   const sp = await searchParams;
-  const [offer, content, app, { profile }] = await Promise.all([getOffer(id), getOfferContent(id), getApplication(id), getProfile()]);
+  const [offer, content, app, { profile }, analysis] = await Promise.all([
+    getOffer(id),
+    getOfferContent(id),
+    getApplication(id),
+    getProfile(),
+    getAnalysis(id),
+  ]);
   if (!offer) notFound();
   const enc = encodeURIComponent(id);
   const self = `/candidatures/${enc}`;
@@ -91,6 +99,15 @@ export default async function CandidaturePage({
               {content ? "Récupérer à nouveau" : "Récupérer le contenu"}
             </SubmitButton>
           </form>
+          <form action={analyzeOfferAction} className="top-gap">
+            <input type="hidden" name="job_id" value={id} />
+            <input type="hidden" name="back" value={self} />
+            <input type="hidden" name="language" value={opts.language ?? ""} />
+            <SubmitButton className="btn btn-sm" pendingText="Analyse en cours…">
+              {analysis ? "Refaire l'analyse" : "Analyser l'offre (adéquation + mots-clés ATS)"}
+            </SubmitButton>
+            {analysis && <span className="muted small"> analysée le {fmtDate(analysis.created_at)}</span>}
+          </form>
         </section>
 
         <section className="card">
@@ -154,6 +171,13 @@ export default async function CandidaturePage({
           </form>
         </section>
       </div>
+
+      {analysis && (
+        <>
+          <h2 className="section-title">Analyse de l&apos;offre</h2>
+          <AnalysisView a={analysis.data} doc={doc} />
+        </>
+      )}
 
       {doc && (
         <>

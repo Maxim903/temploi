@@ -104,6 +104,17 @@ CREATE TABLE IF NOT EXISTS offer_contents (
 );
 CREATE INDEX IF NOT EXISTS offer_contents_domain_idx ON offer_contents(domain);
 
+-- Analyse de l'offre face au parcours (exigences, arguments, mots-clés ATS, pitch, entretien)
+CREATE TABLE IF NOT EXISTS offer_analyses (
+  job_id        TEXT PRIMARY KEY,
+  data          JSONB NOT NULL,
+  match_score   INTEGER NOT NULL DEFAULT 0,
+  model         TEXT,
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- CV + lettre de motivation générés pour une offre (dernière version)
 CREATE TABLE IF NOT EXISTS applications (
   job_id        TEXT PRIMARY KEY,

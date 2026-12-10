@@ -72,6 +72,51 @@ CREATE INDEX IF NOT EXISTS tasks_status_idx ON tasks(status);
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS country_code TEXT;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS items_uri TEXT;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS bq_rows INTEGER NOT NULL DEFAULT 0;
+
+-- Base de parcours (une seule ligne, id = 1) : matière première de l'agent CV / lettre
+CREATE TABLE IF NOT EXISTS profile (
+  id         INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  data       JSONB NOT NULL DEFAULT '{}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Contenu complet des offres, récupéré par l'agent (page source, puis recherche web)
+CREATE TABLE IF NOT EXISTS offer_contents (
+  job_id        TEXT PRIMARY KEY,
+  status        TEXT NOT NULL DEFAULT 'pending',
+  title         TEXT,
+  employer_name TEXT,
+  location      TEXT,
+  country_code  TEXT,
+  source_url    TEXT,
+  fetched_url   TEXT,
+  method        TEXT,
+  language      TEXT,
+  domain        TEXT,
+  seniority     TEXT,
+  content       TEXT,
+  data          JSONB,
+  error         TEXT,
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  fetched_at    TIMESTAMPTZ,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS offer_contents_domain_idx ON offer_contents(domain);
+
+-- CV + lettre de motivation générés pour une offre (dernière version)
+CREATE TABLE IF NOT EXISTS applications (
+  job_id        TEXT PRIMARY KEY,
+  status        TEXT NOT NULL DEFAULT 'pending',
+  options       JSONB NOT NULL DEFAULT '{}',
+  doc           JSONB,
+  model         TEXT,
+  error         TEXT,
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 export function ensureSchema(): Promise<void> {

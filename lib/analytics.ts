@@ -198,6 +198,9 @@ export interface OfferFilters {
   campaignId?: number | null;
   source?: string;
   since?: number;
+  /** Restreint aux offres listées ("in") ou les exclut ("out"). */
+  ids?: string[];
+  idsMode?: "in" | "out";
 }
 
 async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
@@ -214,6 +217,7 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
        AND (@q = '' OR STRPOS(LOWER(CONCAT(IFNULL(title, ''), ' ', IFNULL(employer_name, ''), ' ', IFNULL(location, ''))), LOWER(@q)) > 0)
        AND (@source = '' OR source_name = @source)
        AND (@since = 0 OR first_seen_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @since DAY))
+       AND (@ids_mode = '' OR (@ids_mode = 'in' AND job_id IN UNNEST(@ids)) OR (@ids_mode = 'out' AND job_id NOT IN UNNEST(@ids)))
      ORDER BY first_seen_at DESC, job_id
      LIMIT @limit OFFSET @offset`,
     {
@@ -222,14 +226,31 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
       q: f.q ?? "",
       source: f.source ?? "",
       since: f.since ?? 0,
+      ids_mode: f.idsMode ?? "",
+      ids: f.ids ?? [],
       limit,
       offset,
     },
+    { ids: ["STRING"] },
   );
   return { rows: rows.map(({ total: _t, ...r }) => r as OfferRow), total: Number(rows[0]?.total ?? 0) };
 }
 
-export const searchOffers = unstable_cache(fetchOffers, ["offers-v2"], CACHE);
+export const searchOffers = unstable_cache(fetchOffers, ["offers-v3"], CACHE);
+
+/** Une offre (dernier état connu), sans cache. */
+export async function getOffer(jobId: string): Promise<(OfferRow & { keywords: string[]; employer_url: string | null }) | null> {
+  const rows = await query<OfferRow & { keywords: string[]; employer_url: string | null }>(
+    `SELECT job_id, title, employer_name, employer_url, location, source_name, source_url, salary, salary_annual_min,
+       salary_annual_max, salary_currency, contract_type, time_ago, keyword, keywords, campaign_name, country_code,
+       sightings, days_seen, best_rank,
+       FORMAT_TIMESTAMP('%FT%TZ', first_seen_at) AS first_seen_at,
+       FORMAT_TIMESTAMP('%FT%TZ', last_seen_at) AS last_seen_at
+     FROM ${ref("v_offers")} WHERE job_id = @id LIMIT 1`,
+    { id: jobId },
+  );
+  return rows[0] ?? null;
+}
 export { fetchOffers as searchOffersUncached };
 
 export const listSources = unstable_cache(

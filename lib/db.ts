@@ -128,6 +128,22 @@ CREATE TABLE IF NOT EXISTS applications (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Recherches d'offres : par compétences ou par intitulé de poste visé
+CREATE TABLE IF NOT EXISTS searches (
+  id            SERIAL PRIMARY KEY,
+  mode          TEXT NOT NULL,
+  terms         TEXT[] NOT NULL,
+  country_code  TEXT NOT NULL,
+  location_name TEXT,
+  language_code TEXT NOT NULL,
+  plan          JSONB NOT NULL,
+  campaign_id   INTEGER REFERENCES campaigns(id) ON DELETE SET NULL,
+  model         TEXT,
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 export function ensureSchema(): Promise<void> {

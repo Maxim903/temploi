@@ -195,6 +195,13 @@ export async function getAnalysisScores(jobIds: string[]): Promise<Map<string, n
   return new Map(rows.map((r) => [r.job_id, r.match_score]));
 }
 
+/** Tous les scores d'adéquation (pour trier la liste des candidatures). */
+export async function allAnalysisScores(): Promise<{ ids: string[]; values: number[] }> {
+  const sql = await db();
+  const rows = await sql<{ job_id: string; match_score: number }[]>`SELECT job_id, match_score FROM offer_analyses`;
+  return { ids: rows.map((r) => r.job_id), values: rows.map((r) => r.match_score) };
+}
+
 /** Analyse à refaire si le parcours ou l'annonce ont changé depuis, ou si la langue demandée diffère. */
 export async function analysisIsFresh(a: AnalysisRow | null, content: OfferContentRow, lang: string): Promise<boolean> {
   if (!a) return false;

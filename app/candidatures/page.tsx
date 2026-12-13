@@ -4,7 +4,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { listDataCountries, searchOffers, type OfferFilters } from "@/lib/analytics";
 import { applicationJobIds, getApplications } from "@/lib/applications";
 import { getOfferContents, jobIdsWhere } from "@/lib/offer-content";
-import { getAnalysisScores } from "@/lib/analysis";
+import { allAnalysisScores, getAnalysisScores } from "@/lib/analysis";
 import { DOMAINS } from "@/lib/conventions";
 import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
@@ -42,12 +42,14 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
   if (state === "content") include.push(await jobIdsWhere({ withContent: true }));
   if (state === "nocontent") exclude.push(await jobIdsWhere({ withContent: true }));
 
+  const sort = sp.sort === "recent" ? "recent" : "score";
   const filters: OfferFilters = {
     q: sp.q || "",
     country: (sp.country || "").toUpperCase(),
     campaignId: sp.campaign ? Number(sp.campaign) : 0,
     since: sp.since ? Number(sp.since) : 0,
     ...idFilter(include, exclude),
+    ...(sort === "score" ? { scores: await allAnalysisScores() } : {}),
   };
 
   const campaigns = await listCampaigns();
@@ -129,6 +131,10 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
           <option value="nodocs">Sans CV + lettre</option>
           <option value="content">Avec contenu</option>
           <option value="nocontent">Sans contenu</option>
+        </select>
+        <select name="sort" defaultValue={sort} aria-label="Tri">
+          <option value="score">Tri : adéquation décroissante</option>
+          <option value="recent">Tri : plus récentes</option>
         </select>
         <select name="since" defaultValue={sp.since ?? ""} aria-label="Période">
           <option value="">Depuis toujours</option>

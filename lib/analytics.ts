@@ -201,6 +201,8 @@ export interface OfferFilters {
   /** Restreint aux offres listées ("in") ou les exclut ("out"). */
   ids?: string[];
   idsMode?: "in" | "out";
+  /** Tri par score d'adéquation décroissant (offres non analysées ensuite, des plus récentes aux plus anciennes). */
+  scores?: { ids: string[]; values: number[] };
 }
 
 async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
@@ -212,13 +214,17 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
        FORMAT_TIMESTAMP('%FT%TZ', last_seen_at) AS last_seen_at,
        COUNT(*) OVER () AS total
      FROM ${ref("v_offers")}
+     LEFT JOIN (
+       SELECT sid, sval FROM UNNEST(@score_ids) AS sid WITH OFFSET i
+       JOIN UNNEST(@score_vals) AS sval WITH OFFSET j ON i = j
+     ) sc ON sc.sid = job_id
      WHERE (@campaign = 0 OR @campaign IN UNNEST(campaign_ids))
        AND (@country = '' OR @country IN UNNEST(countries))
        AND (@q = '' OR STRPOS(LOWER(CONCAT(IFNULL(title, ''), ' ', IFNULL(employer_name, ''), ' ', IFNULL(location, ''))), LOWER(@q)) > 0)
        AND (@source = '' OR source_name = @source)
        AND (@since = 0 OR first_seen_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @since DAY))
        AND (@ids_mode = '' OR (@ids_mode = 'in' AND job_id IN UNNEST(@ids)) OR (@ids_mode = 'out' AND job_id NOT IN UNNEST(@ids)))
-     ORDER BY first_seen_at DESC, job_id
+     ORDER BY sc.sval IS NULL, sc.sval DESC, first_seen_at DESC, job_id
      LIMIT @limit OFFSET @offset`,
     {
       campaign: f.campaignId ?? 0,
@@ -228,15 +234,17 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
       since: f.since ?? 0,
       ids_mode: f.idsMode ?? "",
       ids: f.ids ?? [],
+      score_ids: f.scores?.ids ?? [],
+      score_vals: f.scores?.values ?? [],
       limit,
       offset,
     },
-    { ids: ["STRING"] },
+    { ids: ["STRING"], score_ids: ["STRING"], score_vals: ["INT64"] },
   );
   return { rows: rows.map(({ total: _t, ...r }) => r as OfferRow), total: Number(rows[0]?.total ?? 0) };
 }
 
-export const searchOffers = unstable_cache(fetchOffers, ["offers-v3"], CACHE);
+export const searchOffers = unstable_cache(fetchOffers, ["offers-v4"], CACHE);
 
 /** Une offre (dernier état connu), sans cache. */
 export async function getOffer(jobId: string): Promise<(OfferRow & { keywords: string[]; employer_url: string | null }) | null> {

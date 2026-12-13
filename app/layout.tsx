@@ -20,6 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/campaigns">Campagnes</Link>
             <Link href="/runs">Exécutions</Link>
             <Link href="/jobs">Offres</Link>
+            <Link href="/recherche">Recherche</Link>
             <Link href="/candidatures">Candidatures</Link>
             <Link href="/contenus">Contenu des offres</Link>
             <Link href="/parcours">Base de parcours</Link>

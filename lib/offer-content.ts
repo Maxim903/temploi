@@ -76,6 +76,16 @@ export async function getOfferContents(jobIds: string[]): Promise<Map<string, Of
   return new Map(rows.map((r) => [r.job_id, r]));
 }
 
+/** Texte complet des offres dont le contenu a été récupéré. */
+export async function getContentTexts(jobIds: string[]): Promise<Map<string, string>> {
+  if (!jobIds.length) return new Map();
+  const sql = await db();
+  const rows = await sql<{ job_id: string; content: string }[]>`
+    SELECT job_id, content FROM offer_contents
+    WHERE job_id = ANY(${jobIds}) AND status = 'done' AND content IS NOT NULL`;
+  return new Map(rows.map((r) => [r.job_id, r.content]));
+}
+
 export async function listOfferContents(f: { q?: string; domain?: string; status?: string; country?: string }, limit = 100) {
   const sql = await db();
   const q = f.q ? `%${f.q.toLowerCase()}%` : null;

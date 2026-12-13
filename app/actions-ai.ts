@@ -6,6 +6,9 @@ import { extractProfile, getProfile, mergeProfiles, profileFromForm, saveProfile
 import { fetchOfferContent, fetchOfferContents, getOfferContent } from "@/lib/offer-content";
 import { generateApplication } from "@/lib/applications";
 import { analyzeOffer } from "@/lib/analysis";
+import { attachCampaign, createSearch, deleteSearch, getSearch, MODE_LABELS, parseTerms, profileSearchDefaults, type SearchMode } from "@/lib/search";
+import { createCampaign, getCampaign, launchCampaign, updateCampaign } from "@/lib/jobs";
+import type { CampaignInput, Schedule } from "@/lib/types";
 
 function flash(path: string, kind: "ok" | "err", msg: string): never {
   const sep = path.includes("?") ? "&" : "?";
@@ -124,4 +127,78 @@ export async function analyzeOfferAction(form: FormData) {
   }
   revalidatePath("/candidatures");
   flash(to, "ok", msg);
+}
+
+// ------------------------------------------------------------------ recherche d'offres
+
+export async function createSearchAction(form: FormData) {
+  const mode: SearchMode = form.get("mode") === "title" ? "title" : "skills";
+  const source = String(form.get("source") ?? "manual");
+  let terms: string[];
+  if (mode === "skills" && source === "profile") {
+    terms = (await profileSearchDefaults()).skills;
+    if (!terms.length) flash("/recherche", "err", "La rubrique « Compétences » de la Base de parcours est vide");
+  } else {
+    terms = parseTerms(String(form.get(mode === "skills" ? "skills" : "titles") ?? ""));
+  }
+  if (!terms.length) flash("/recherche", "err", mode === "skills" ? "Indiquez au moins une compétence" : "Indiquez au moins un intitulé de poste");
+  let id: number;
+  try {
+    id = await createSearch({
+      mode,
+      terms,
+      country: String(form.get("country") ?? "FR"),
+      location: String(form.get("location") ?? "").trim() || null,
+      language: String(form.get("language") ?? "").trim() || null,
+      maxQueries: Math.min(Math.max(Number(form.get("max_queries")) || 6, 1), 15),
+    });
+  } catch (e) {
+    flash("/recherche", "err", (e as Error).message);
+  }
+  revalidatePath("/recherche");
+  flash(`/recherche/${id}`, "ok", "Recherche préparée : vérifiez les requêtes puis lancez la collecte");
+}
+
+export async function launchSearchAction(form: FormData) {
+  const id = Number(form.get("id"));
+  const to = `/recherche/${id}`;
+  const s = await getSearch(id);
+  if (!s) flash("/recherche", "err", "Recherche introuvable");
+  const queries = parseTerms(String(form.get("queries") ?? "").replace(/[,;]/g, " ")).slice(0, 30);
+  if (!queries.length) flash(to, "err", "Au moins une requête est requise");
+  const schedule = String(form.get("schedule") ?? "manual") as Schedule;
+  const input: CampaignInput = {
+    name: `Recherche #${s.id} — ${MODE_LABELS[s.mode].toLowerCase()} : ${s.terms.slice(0, 3).join(", ")}${s.terms.length > 3 ? "…" : ""}`.slice(0, 120),
+    keywords: queries,
+    country_code: s.country_code,
+    location_name: s.location_name,
+    location_code: null,
+    language_code: s.language_code,
+    depth: Math.min(Math.max(Number(form.get("depth")) || 20, 10), 200),
+    employment_type: form.getAll("employment_type").map(String),
+    location_radius: null,
+    priority: 1,
+    schedule: ["manual", "hourly", "daily", "weekly"].includes(schedule) ? schedule : "manual",
+    active: true,
+  };
+  let msg: string;
+  try {
+    let campaignId = s.campaign_id;
+    if (campaignId && (await getCampaign(campaignId))) await updateCampaign(campaignId, input);
+    else campaignId = await createCampaign(input);
+    await attachCampaign(s.id, campaignId, queries);
+    const r = await launchCampaign(campaignId, "recherche");
+    msg = `Collecte lancée (run #${r.runId}) : ${r.tasksCreated} requête(s) — cliquez sur « Collecter les résultats » dans une minute`;
+  } catch (e) {
+    flash(to, "err", (e as Error).message);
+  }
+  revalidatePath("/recherche");
+  revalidatePath("/campaigns");
+  flash(to, "ok", msg);
+}
+
+export async function deleteSearchAction(form: FormData) {
+  await deleteSearch(Number(form.get("id")));
+  revalidatePath("/recherche");
+  flash("/recherche", "ok", "Recherche supprimée (la campagne et les offres sont conservées)");
 }

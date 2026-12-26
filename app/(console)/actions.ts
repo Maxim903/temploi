@@ -15,6 +15,7 @@ import { checkBucket } from "@/lib/storage";
 import { ensureSchema } from "@/lib/db";
 import { checkBigQuery } from "@/lib/bigquery";
 import { checkLlm } from "@/lib/llm";
+import { removeFromWaitlist } from "@/lib/waitlist";
 import { BQ_CACHE_TAG } from "@/lib/analytics";
 import type { CampaignInput, Schedule } from "@/lib/types";
 import { getCountry, inferCountry } from "@/lib/countries";
@@ -163,4 +164,10 @@ export async function refreshAnalyticsAction(form: FormData) {
   revalidateTag(BQ_CACHE_TAG);
   const back = String(form.get("back") ?? "/");
   redirect(back.startsWith("/") ? back : "/");
+}
+
+export async function removeFromWaitlistAction(form: FormData) {
+  await removeFromWaitlist(Number(form.get("id")));
+  revalidatePath("/inscriptions");
+  flash("/inscriptions", "ok", "Inscription supprimée");
 }

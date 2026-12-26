@@ -78,7 +78,9 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
 
 | Page | Contenu |
 |---|---|
-| `/` | Tableau de bord (BigQuery) : nouvelles offres vs période précédente, offres actives, employeurs, salaire médian ; courbes offres vues / nouvelles par jour ; top employeurs, sources, lieux, mots-clés, contrats ; durée de visibilité ; distribution des salaires. Filtres campagne / 7 j / 30 j / 90 j / 12 mois. Plus le suivi opérationnel (tâches, dépense, exécutions). |
+| `/` (visiteur) | Page publique avec inscription à la liste d'attente (aussi à `/accueil`) ; informations légales à `/confidentialite` |
+| `/inscriptions` | Liste d'attente : adresses, pays, métiers et budgets déclarés, suppression |
+| `/` (connecté) | Tableau de bord (BigQuery) : nouvelles offres vs période précédente, offres actives, employeurs, salaire médian ; courbes offres vues / nouvelles par jour ; top employeurs, sources, lieux, mots-clés, contrats ; durée de visibilité ; distribution des salaires. Filtres campagne / 7 j / 30 j / 90 j / 12 mois. Plus le suivi opérationnel (tâches, dépense, exécutions). |
 | `/campaigns` | Console : liste des campagnes, lancement, création, vérification des connexions (DataForSEO, Postgres, GCS) |
 | `/campaigns/:id` | Édition, lancement, historique des exécutions |
 | `/runs` | Exécutions et tâches (statut, coût, lien vers le JSON dans le bucket), collecte manuelle |
@@ -137,6 +139,7 @@ Copiez `.env.example` en `.env.local` et remplissez :
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Clé Google AI Studio (sinon compte de service GCP via `GEMINI_PROJECT` / `GEMINI_LOCATION`) ; modèle (défaut `gemini-3.8-flash`) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Seulement avec `LLM_PROVIDER=claude` |
 | `ADMIN_PASSWORD`, `SESSION_SECRET` | Protection de la console (la console refuse de s'ouvrir sans `ADMIN_PASSWORD`) |
+| `LEGAL_NAME`, `LEGAL_EMAIL`, `LEGAL_ADDRESS` | Éditeur du site, **affichés publiquement**. Sans nom ni e-mail, la liste d'attente reste fermée. |
 | `APP_URL`, `PINGBACK_SECRET` | URL publique + secret pour le pingback DataForSEO |
 | `CRON_SECRET` | Secret envoyé par Vercel Cron (`Authorization: Bearer …`) |
 

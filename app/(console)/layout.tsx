@@ -5,6 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Temploi — Console Google Jobs",
   description: "Pilotage des requêtes Google Jobs DataForSEO et tableau de bord des offres",
+  robots: { index: false },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/candidatures">Candidatures</Link>
             <Link href="/contenus">Contenu des offres</Link>
             <Link href="/parcours">Base de parcours</Link>
+            <Link href="/inscriptions">Liste d'attente</Link>
           </nav>
           <form action="/api/logout" method="post">
             <button className="btn btn-ghost btn-sm">Déconnexion</button>

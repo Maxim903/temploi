@@ -144,6 +144,16 @@ CREATE TABLE IF NOT EXISTS searches (
   output_tokens INTEGER NOT NULL DEFAULT 0,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Liste d'attente de la page publique
+CREATE TABLE IF NOT EXISTS waitlist (
+  id           SERIAL PRIMARY KEY,
+  email        TEXT NOT NULL UNIQUE,
+  country_code TEXT,
+  job          TEXT,
+  budget       TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 export function ensureSchema(): Promise<void> {

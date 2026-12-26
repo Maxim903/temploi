@@ -1,4 +1,4 @@
-import { saveCampaignAction } from "@/app/actions";
+import { saveCampaignAction } from "@/app/(console)/actions";
 import { COUNTRIES } from "@/lib/countries";
 import { EMPLOYMENT_TYPES, SCHEDULE_LABELS, type Campaign } from "@/lib/types";
 import { SubmitButton } from "./SubmitButton";

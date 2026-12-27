@@ -78,7 +78,10 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
 
 | Page | Contenu |
 |---|---|
-| `/` | Tableau de bord (BigQuery) : nouvelles offres vs période précédente, offres actives, employeurs, salaire médian ; courbes offres vues / nouvelles par jour ; top employeurs, sources, lieux, mots-clés, contrats ; durée de visibilité ; distribution des salaires. Filtres campagne / 7 j / 30 j / 90 j / 12 mois. Plus le suivi opérationnel (tâches, dépense, exécutions). |
+| `/accueil` (ou `/` sans session) | Page publique et création de compte ; `/connexion` pour les clients, `/login` pour l'administrateur ; informations légales à `/confidentialite` |
+| `/compte` | Compte client : mot de passe, suppression du compte et de ses données |
+| `/utilisateurs` | Administration : comptes, pays, métiers et budgets déclarés, suppression |
+| `/` (connecté) | Tableau de bord (BigQuery) : nouvelles offres vs période précédente, offres actives, employeurs, salaire médian ; courbes offres vues / nouvelles par jour ; top employeurs, sources, lieux, mots-clés, contrats ; durée de visibilité ; distribution des salaires. Filtres campagne / 7 j / 30 j / 90 j / 12 mois. Plus le suivi opérationnel (tâches, dépense, exécutions). |
 | `/campaigns` | Console : liste des campagnes, lancement, création, vérification des connexions (DataForSEO, Postgres, GCS) |
 | `/campaigns/:id` | Édition, lancement, historique des exécutions |
 | `/runs` | Exécutions et tâches (statut, coût, lien vers le JSON dans le bucket), collecte manuelle |
@@ -87,6 +90,16 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
 | `/candidatures/:id` | Analyse (adéquation, mots-clés ATS avec probabilité, pitch, entretien), options (langue, design, longueur, instructions), aperçu, couverture ATS, écarts avec l'offre |
 | `/contenus` | **Contenu des offres** : annonce complète récupérée par l'agent + données structurées (missions, profil, compétences, mots-clés ATS, domaine, séniorité, langue) |
 | `/parcours` | **Base de parcours** : identité et tout le parcours (expériences, formation, compétences, langues, réalisations, préférences…), import d'un CV PDF par l'agent |
+
+## Comptes
+
+- **Administrateur** : `/login` avec `ADMIN_PASSWORD`. Il voit la console et toutes les offres. Les données d'avant les comptes lui sont rattachées.
+- **Clients** : compte créé sur la page publique (nom, e-mail, mot de passe). Chacun n'accède qu'à son parcours, ses recherches, les offres
+  trouvées par ses recherches et ses candidatures. Le contenu des annonces, public, est mis en commun pour ne pas payer deux fois sa récupération.
+- **E-mails** : adresse à confirmer sous 7 jours (sans quoi aucune action facturée, puis suppression du compte) ; lien de réinitialisation valable 1 heure.
+- **Plafonds** par client et par 24 h : voir `lib/quota.ts`. Les collectes d'un client sont manuelles, 10 requêtes et 50 offres par requête au plus.
+- Toute nouvelle page, action serveur ou route d'API doit appeler `requireUser` / `requireAdmin` / `currentUser` (`lib/users.ts`) :
+  le middleware ne vérifie pas la session.
 
 ## Agent CV + lettre de motivation (Gemini)
 
@@ -136,7 +149,10 @@ Copiez `.env.example` en `.env.local` et remplissez :
 | `LLM_PROVIDER` | IA des agents : `gemini` (défaut) ou `claude` |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Clé Google AI Studio (sinon compte de service GCP via `GEMINI_PROJECT` / `GEMINI_LOCATION`) ; modèle (défaut `gemini-3.8-flash`) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Seulement avec `LLM_PROVIDER=claude` |
-| `ADMIN_PASSWORD`, `SESSION_SECRET` | Protection de la console (la console refuse de s'ouvrir sans `ADMIN_PASSWORD`) |
+| `ADMIN_PASSWORD` | Connexion administrateur (désactivée sans cette variable) ; la changer ferme les sessions administrateur |
+| `LEGAL_NAME`, `LEGAL_EMAIL`, `LEGAL_ADDRESS` | Éditeur du site, **affichés publiquement**. Sans nom ni e-mail, la création de compte reste fermée. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | E-mails de confirmation et de mot de passe oublié ([Resend](https://resend.com), domaine expéditeur vérifié). Avec `APP_URL`, obligatoires pour ouvrir les inscriptions. |
+| `QUOTA_GLOBAL_USERS` | Plafond de dépense : par 24 h, tous les clients réunis consomment au plus l'équivalent de N clients à leur plafond (défaut 10) |
 | `APP_URL`, `PINGBACK_SECRET` | URL publique + secret pour le pingback DataForSEO |
 | `CRON_SECRET` | Secret envoyé par Vercel Cron (`Authorization: Bearer …`) |
 

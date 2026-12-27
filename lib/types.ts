@@ -2,6 +2,7 @@ export type Schedule = "manual" | "hourly" | "daily" | "weekly";
 
 export interface Campaign {
   id: number;
+  user_id: number;
   name: string;
   keywords: string[];
   country_code: string | null;

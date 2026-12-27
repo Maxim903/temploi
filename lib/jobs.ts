@@ -25,9 +25,11 @@ const MAX_TASK_ATTEMPTS = 50;
 
 // ---------------------------------------------------------------- campagnes
 
-export async function listCampaigns(): Promise<Campaign[]> {
+/** `ownerId` null = toutes les campagnes. */
+export async function listCampaigns(ownerId: number | null = null): Promise<Campaign[]> {
   const sql = await db();
-  return sql<Campaign[]>`SELECT * FROM campaigns ORDER BY id DESC`;
+  return sql<Campaign[]>`
+    SELECT * FROM campaigns ${ownerId === null ? sql`` : sql`WHERE user_id = ${ownerId}`} ORDER BY id DESC`;
 }
 
 export async function getCampaign(id: number): Promise<Campaign | null> {
@@ -36,12 +38,12 @@ export async function getCampaign(id: number): Promise<Campaign | null> {
   return c ?? null;
 }
 
-export async function createCampaign(input: CampaignInput): Promise<number> {
+export async function createCampaign(userId: number, input: CampaignInput): Promise<number> {
   const sql = await db();
   const [row] = await sql<{ id: number }[]>`
-    INSERT INTO campaigns (name, keywords, country_code, location_name, location_code, language_code, depth,
+    INSERT INTO campaigns (user_id, name, keywords, country_code, location_name, location_code, language_code, depth,
       employment_type, location_radius, priority, schedule, active)
-    VALUES (${input.name}, ${input.keywords}, ${input.country_code}, ${input.location_name}, ${input.location_code},
+    VALUES (${userId}, ${input.name}, ${input.keywords}, ${input.country_code}, ${input.location_name}, ${input.location_code},
       ${input.language_code}, ${input.depth}, ${input.employment_type}, ${input.location_radius},
       ${input.priority}, ${input.schedule}, ${input.active})
     RETURNING id`;
@@ -355,12 +357,19 @@ async function refreshRunStatus(runId: number) {
     WHERE r.id = ${runId}`;
 }
 
-/** Interroge toutes les tâches en attente (les plus anciennes d'abord). */
-export async function syncPendingTasks(limit = 40, deadlineMs = 50_000) {
+/** Campagnes dont l'utilisateur peut voir les offres ; null = toutes (administrateur). */
+export async function visibleCampaignIds(ownerId: number | null): Promise<number[] | null> {
+  return ownerId === null ? null : (await listCampaigns(ownerId)).map((c) => c.id);
+}
+
+/** Interroge les tâches en attente (les plus anciennes d'abord), de tous ou d'un seul utilisateur. */
+export async function syncPendingTasks(limit = 40, deadlineMs = 50_000, ownerId: number | null = null) {
   const sql = await db();
   const start = Date.now();
   const pending = await sql<{ id: string }[]>`
-    SELECT id FROM tasks WHERE status = 'pending' ORDER BY created_at ASC LIMIT ${limit}`;
+    SELECT id FROM tasks WHERE status = 'pending'
+      ${ownerId === null ? sql`` : sql`AND campaign_id IN (SELECT id FROM campaigns WHERE user_id = ${ownerId})`}
+    ORDER BY created_at ASC LIMIT ${limit}`;
   const summary = { checked: 0, done: 0, pending: 0, errors: 0, items: 0, messages: [] as string[] };
   for (const { id } of pending) {
     if (Date.now() - start > deadlineMs) break;

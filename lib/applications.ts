@@ -94,24 +94,24 @@ export interface ApplicationRow {
   updated_at: Date;
 }
 
-export async function getApplication(jobId: string): Promise<ApplicationRow | null> {
+export async function getApplication(userId: number, jobId: string): Promise<ApplicationRow | null> {
   const sql = await db();
-  const [row] = await sql<ApplicationRow[]>`SELECT * FROM applications WHERE job_id = ${jobId}`;
+  const [row] = await sql<ApplicationRow[]>`SELECT * FROM user_applications WHERE user_id = ${userId} AND job_id = ${jobId}`;
   return row ?? null;
 }
 
-export async function getApplications(jobIds: string[]): Promise<Map<string, ApplicationRow>> {
+export async function getApplications(userId: number, jobIds: string[]): Promise<Map<string, ApplicationRow>> {
   if (!jobIds.length) return new Map();
   const sql = await db();
   const rows = await sql<ApplicationRow[]>`
     SELECT job_id, status, options, NULL AS doc, model, error, input_tokens, output_tokens, created_at, updated_at
-    FROM applications WHERE job_id = ANY(${jobIds})`;
+    FROM user_applications WHERE user_id = ${userId} AND job_id = ANY(${jobIds})`;
   return new Map(rows.map((r) => [r.job_id, r]));
 }
 
-export async function applicationJobIds(): Promise<string[]> {
+export async function applicationJobIds(userId: number): Promise<string[]> {
   const sql = await db();
-  const rows = await sql<{ job_id: string }[]>`SELECT job_id FROM applications WHERE status = 'done'`;
+  const rows = await sql<{ job_id: string }[]>`SELECT job_id FROM user_applications WHERE user_id = ${userId} AND status = 'done'`;
   return rows.map((r) => r.job_id);
 }
 
@@ -150,9 +150,9 @@ function lengthHint(opt: string | undefined): string {
 }
 
 /** Génère (ou régénère) le CV et la lettre d'une offre. Récupère le contenu de l'offre si nécessaire. */
-export async function generateApplication(jobId: string, options: ApplicationOptions = {}): Promise<ApplicationRow> {
+export async function generateApplication(userId: number, jobId: string, options: ApplicationOptions = {}): Promise<ApplicationRow> {
   const sql = await db();
-  const { profile } = await getProfile();
+  const { profile } = await getProfile(userId);
   const comp = completeness(profile);
   if (comp.score < 40) {
     throw new Error(`Base de parcours trop incomplète (${comp.score} %) : complétez ${comp.missing.join(", ")}`);
@@ -172,14 +172,14 @@ export async function generateApplication(jobId: string, options: ApplicationOpt
   const domain = content.domain;
 
   // analyse de l'offre (réutilisée si le parcours et l'annonce n'ont pas changé)
-  let analysis = await getAnalysis(jobId);
-  const analyzedNow = !(await analysisIsFresh(analysis, content, lang));
-  if (analyzedNow) analysis = await analyzeOffer(jobId, { language: lang });
+  let analysis = await getAnalysis(userId, jobId);
+  const analyzedNow = !(await analysisIsFresh(userId, analysis, content, lang));
+  if (analyzedNow) analysis = await analyzeOffer(userId, jobId, { language: lang });
 
   await sql`
-    INSERT INTO applications (job_id, status, options, model)
-    VALUES (${jobId}, 'pending', ${sql.json(options as never)}, ${model()})
-    ON CONFLICT (job_id) DO UPDATE SET status = 'pending', options = EXCLUDED.options, model = EXCLUDED.model,
+    INSERT INTO user_applications (user_id, job_id, status, options, model)
+    VALUES (${userId}, ${jobId}, 'pending', ${sql.json(options as never)}, ${model()})
+    ON CONFLICT (user_id, job_id) DO UPDATE SET status = 'pending', options = EXCLUDED.options, model = EXCLUDED.model,
       error = NULL, updated_at = now()`;
 
   const today = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
@@ -227,13 +227,13 @@ ${options.instructions ? `Instructions du candidat : ${options.instructions}` : 
     if (options.design) data.design = options.design as ApplicationDoc["design"];
     if (!profile.identity.photo_url) data.cv.show_photo = false;
     const [row] = await sql<ApplicationRow[]>`
-      UPDATE applications SET status = 'done', doc = ${sql.json(data as never)}, error = NULL,
+      UPDATE user_applications SET status = 'done', doc = ${sql.json(data as never)}, error = NULL,
         input_tokens = ${usage.input_tokens}, output_tokens = ${usage.output_tokens}, updated_at = now()
-      WHERE job_id = ${jobId} RETURNING *`;
+      WHERE user_id = ${userId} AND job_id = ${jobId} RETURNING *`;
     return row;
   } catch (e) {
-    await sql`UPDATE applications SET status = 'error', error = ${(e as Error).message.slice(0, 1000)}, updated_at = now()
-      WHERE job_id = ${jobId}`;
+    await sql`UPDATE user_applications SET status = 'error', error = ${(e as Error).message.slice(0, 1000)}, updated_at = now()
+      WHERE user_id = ${userId} AND job_id = ${jobId}`;
     throw e;
   }
 }

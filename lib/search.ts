@@ -88,8 +88,8 @@ export function parseTerms(text: string): string[] {
 }
 
 /** Compétences et intitulé visé tirés de la Base de parcours. */
-export async function profileSearchDefaults(): Promise<{ skills: string[]; titles: string[]; hasProfile: boolean }> {
-  const { profile } = await getProfile();
+export async function profileSearchDefaults(userId: number): Promise<{ skills: string[]; titles: string[]; hasProfile: boolean }> {
+  const { profile } = await getProfile(userId);
   const titles = parseTerms([profile.identity.headline].filter(Boolean).join("\n"));
   return { skills: parseTerms(profile.skills), titles, hasProfile: Boolean(profile.skills.trim() || profile.experiences.trim()) };
 }
@@ -140,7 +140,7 @@ export async function planSearch(input: {
 }
 
 /** Prépare et enregistre une recherche ; renvoie son identifiant. */
-export async function createSearch(input: {
+export async function createSearch(userId: number, input: {
   mode: SearchMode;
   terms: string[];
   country: string;
@@ -153,45 +153,45 @@ export async function createSearch(input: {
   const language = input.language || getCountry(country)?.lang || "fr";
   let context: string | undefined;
   if (input.mode === "skills") {
-    const { profile } = await getProfile();
+    const { profile } = await getProfile(userId);
     context = [profile.identity.headline, profile.summary, profile.preferences].filter((s) => s.trim()).join("\n").slice(0, 3000) || undefined;
   }
   const { plan, usage } = await planSearch({ mode: input.mode, terms: input.terms, country, language, maxQueries: input.maxQueries, context });
   const sql = await db();
   const [row] = await sql<{ id: number }[]>`
-    INSERT INTO searches (mode, terms, country_code, location_name, language_code, plan, model, input_tokens, output_tokens)
-    VALUES (${input.mode}, ${input.terms}, ${country}, ${input.location}, ${language}, ${sql.json(plan as never)},
+    INSERT INTO searches (user_id, mode, terms, country_code, location_name, language_code, plan, model, input_tokens, output_tokens)
+    VALUES (${userId}, ${input.mode}, ${input.terms}, ${country}, ${input.location}, ${language}, ${sql.json(plan as never)},
       ${model()}, ${usage.input_tokens}, ${usage.output_tokens})
     RETURNING id`;
   return row.id;
 }
 
-export async function getSearch(id: number): Promise<SearchRow | null> {
+export async function getSearch(userId: number, id: number): Promise<SearchRow | null> {
   const sql = await db();
-  const [row] = await sql<SearchRow[]>`SELECT * FROM searches WHERE id = ${id}`;
+  const [row] = await sql<SearchRow[]>`SELECT * FROM searches WHERE id = ${id} AND user_id = ${userId}`;
   return row ?? null;
 }
 
-export async function listSearches(limit = 30): Promise<SearchRow[]> {
+export async function listSearches(userId: number, limit = 30): Promise<SearchRow[]> {
   const sql = await db();
-  return sql<SearchRow[]>`SELECT * FROM searches ORDER BY id DESC LIMIT ${limit}`;
+  return sql<SearchRow[]>`SELECT * FROM searches WHERE user_id = ${userId} ORDER BY id DESC LIMIT ${limit}`;
 }
 
-export async function deleteSearch(id: number): Promise<void> {
+export async function deleteSearch(userId: number, id: number): Promise<void> {
   const sql = await db();
-  await sql`DELETE FROM searches WHERE id = ${id}`;
+  await sql`DELETE FROM searches WHERE id = ${id} AND user_id = ${userId}`;
 }
 
-export async function attachCampaign(id: number, campaignId: number, queries: string[]): Promise<void> {
+export async function attachCampaign(userId: number, id: number, campaignId: number, queries: string[]): Promise<void> {
   const sql = await db();
-  const s = await getSearch(id);
+  const s = await getSearch(userId, id);
   if (!s) return;
   const byQuery = new Map(s.plan.queries.map((q) => [normalize(q.query), q]));
   const plan: SearchPlan = {
     ...s.plan,
     queries: queries.map((q) => byQuery.get(normalize(q)) ?? { query: q, type: s.mode === "skills" ? "competences" : "intitule", why: "ajoutée à la main" }),
   };
-  await sql`UPDATE searches SET campaign_id = ${campaignId}, plan = ${sql.json(plan as never)} WHERE id = ${id}`;
+  await sql`UPDATE searches SET campaign_id = ${campaignId}, plan = ${sql.json(plan as never)} WHERE id = ${id} AND user_id = ${userId}`;
 }
 
 // ------------------------------------------------------------------ classement
@@ -277,14 +277,18 @@ export function rankOffer(offer: OfferRow, plan: SearchPlan, mode: SearchMode, c
   };
 }
 
-/** Offres classées : celles de la campagne de la recherche, ou toutes les offres collectées du pays. */
+/** Offres classées : celles de la campagne de la recherche, ou toutes les offres du pays visibles par l'utilisateur. */
 export async function rankedResults(
   s: SearchRow,
-  opts: { scope: "search" | "all"; minScore: number; since?: number },
+  opts: { scope: "search" | "all"; minScore: number; since?: number; campaignIds: number[] | null },
 ): Promise<{ rows: RankedOffer[]; scanned: number }> {
   if (opts.scope === "search" && !s.campaign_id) return { rows: [], scanned: 0 };
   const { rows } = await searchOffersUncached(
-    opts.scope === "search" ? { campaignId: s.campaign_id, since: opts.since } : { country: s.country_code, since: opts.since },
+    {
+      campaignIds: opts.campaignIds,
+      since: opts.since,
+      ...(opts.scope === "search" ? { campaignId: s.campaign_id } : { country: s.country_code }),
+    },
     1500,
     0,
   );

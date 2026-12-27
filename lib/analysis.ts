@@ -181,31 +181,31 @@ Tu analyses UNE offre face à la base de parcours d'un candidat, AVANT la rédac
 6. Entretien : 4 à 6 questions probables, et pour chacune l'expérience du parcours à raconter au format STAR.
 N'invente rien sur le candidat. Rédige l'analyse en français (sauf le pitch et les mots-clés, voir consignes).`;
 
-export async function getAnalysis(jobId: string): Promise<AnalysisRow | null> {
+export async function getAnalysis(userId: number, jobId: string): Promise<AnalysisRow | null> {
   const sql = await db();
-  const [row] = await sql<AnalysisRow[]>`SELECT * FROM offer_analyses WHERE job_id = ${jobId}`;
+  const [row] = await sql<AnalysisRow[]>`SELECT * FROM user_analyses WHERE user_id = ${userId} AND job_id = ${jobId}`;
   return row ?? null;
 }
 
-export async function getAnalysisScores(jobIds: string[]): Promise<Map<string, number>> {
+export async function getAnalysisScores(userId: number, jobIds: string[]): Promise<Map<string, number>> {
   if (!jobIds.length) return new Map();
   const sql = await db();
   const rows = await sql<{ job_id: string; match_score: number }[]>`
-    SELECT job_id, match_score FROM offer_analyses WHERE job_id = ANY(${jobIds})`;
+    SELECT job_id, match_score FROM user_analyses WHERE user_id = ${userId} AND job_id = ANY(${jobIds})`;
   return new Map(rows.map((r) => [r.job_id, r.match_score]));
 }
 
 /** Tous les scores d'adéquation (pour trier la liste des candidatures). */
-export async function allAnalysisScores(): Promise<{ ids: string[]; values: number[] }> {
+export async function allAnalysisScores(userId: number): Promise<{ ids: string[]; values: number[] }> {
   const sql = await db();
-  const rows = await sql<{ job_id: string; match_score: number }[]>`SELECT job_id, match_score FROM offer_analyses`;
+  const rows = await sql<{ job_id: string; match_score: number }[]>`SELECT job_id, match_score FROM user_analyses WHERE user_id = ${userId}`;
   return { ids: rows.map((r) => r.job_id), values: rows.map((r) => r.match_score) };
 }
 
 /** Analyse à refaire si le parcours ou l'annonce ont changé depuis, ou si la langue demandée diffère. */
-export async function analysisIsFresh(a: AnalysisRow | null, content: OfferContentRow, lang: string): Promise<boolean> {
+export async function analysisIsFresh(userId: number, a: AnalysisRow | null, content: OfferContentRow, lang: string): Promise<boolean> {
   if (!a) return false;
-  const { updated_at } = await getProfile();
+  const { updated_at } = await getProfile(userId);
   const t = new Date(a.created_at).getTime();
   return (
     a.data.language === lang &&
@@ -214,11 +214,11 @@ export async function analysisIsFresh(a: AnalysisRow | null, content: OfferConte
   );
 }
 
-export async function analyzeOffer(jobId: string, opts: { language?: string } = {}): Promise<AnalysisRow & { usage: Usage }> {
+export async function analyzeOffer(userId: number, jobId: string, opts: { language?: string } = {}): Promise<AnalysisRow & { usage: Usage }> {
   const content = await getOfferContent(jobId);
   if (!content || content.status !== "done") throw new Error("Récupérez d'abord le contenu de l'offre");
   const offer = await getOffer(jobId);
-  const { profile } = await getProfile();
+  const { profile } = await getProfile(userId);
   const country = offer?.country_code ?? content.country_code ?? "";
   const lang = opts.language || defaultLanguage(country);
   const d = content.data;
@@ -283,9 +283,9 @@ ${content.content ?? ""}
 
   const sql = await db();
   const [row] = await sql<AnalysisRow[]>`
-    INSERT INTO offer_analyses (job_id, data, match_score, model, input_tokens, output_tokens, created_at)
-    VALUES (${jobId}, ${sql.json(analysis as never)}, ${analysis.match_score}, ${model()}, ${usage.input_tokens}, ${usage.output_tokens}, now())
-    ON CONFLICT (job_id) DO UPDATE SET data = EXCLUDED.data, match_score = EXCLUDED.match_score, model = EXCLUDED.model,
+    INSERT INTO user_analyses (user_id, job_id, data, match_score, model, input_tokens, output_tokens, created_at)
+    VALUES (${userId}, ${jobId}, ${sql.json(analysis as never)}, ${analysis.match_score}, ${model()}, ${usage.input_tokens}, ${usage.output_tokens}, now())
+    ON CONFLICT (user_id, job_id) DO UPDATE SET data = EXCLUDED.data, match_score = EXCLUDED.match_score, model = EXCLUDED.model,
       input_tokens = EXCLUDED.input_tokens, output_tokens = EXCLUDED.output_tokens, created_at = now()
     RETURNING *`;
   return { ...row, usage };

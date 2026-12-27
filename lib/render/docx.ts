@@ -17,6 +17,14 @@ import {
 } from "docx";
 import type { ApplicationDoc } from "../applications";
 import { safeColor } from "./html";
+import { lookup } from "node:dns/promises";
+import { BlockList } from "node:net";
+
+const PRIVATE = new BlockList();
+for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16], ["224.0.0.0", 3]] as const)
+  PRIVATE.addSubnet(net, bits, "ipv4");
+for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8], ["64:ff9b::", 96]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
+
 
 type Section = ApplicationDoc["cv"]["sections"][number];
 type Entry = Section["entries"][number];
@@ -107,11 +115,21 @@ function sectionBlocks(s: Section, doc: ApplicationDoc, c: ReturnType<typeof ctx
   return blocks;
 }
 
+/** L'adresse vient du client : on refuse tout ce qui mène au réseau interne. */
+async function isPublicHttps(url: string): Promise<boolean> {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || u.port) return false;
+  const addrs = await lookup(u.hostname.replace(/^\[|\]$/g, ""), { all: true });
+  return addrs.every((a) => !PRIVATE.check(a.address, a.family === 6 ? "ipv6" : "ipv4"));
+}
+
 async function photoRun(url: string | undefined, size: number): Promise<ImageRun | null> {
   if (!url) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!(await isPublicHttps(url))) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "error" });
     const type = res.headers.get("content-type") ?? "";
+    if (Number(res.headers.get("content-length") ?? 0) > 5_000_000) return null;
     if (!res.ok || !/image\/(png|jpe?g|gif)/.test(type)) return null;
     const data = Buffer.from(await res.arrayBuffer());
     return new ImageRun({

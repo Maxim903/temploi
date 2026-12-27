@@ -3,12 +3,14 @@ import { fmtDate } from "@/components/Flash";
 import { currencySymbol, listDataCountries, listSources, searchOffers } from "@/lib/analytics";
 import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
+import { requireAdmin } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 const PAGE = 50;
 const k = (v: number | null) => (v ? `${Math.round(v / 1000)} k` : "");
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
   const filters = {

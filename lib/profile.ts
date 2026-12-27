@@ -66,18 +66,18 @@ function normalize(raw: unknown): Profile {
   return p;
 }
 
-export async function getProfile(): Promise<{ profile: Profile; updated_at: Date | null }> {
+export async function getProfile(userId: number): Promise<{ profile: Profile; updated_at: Date | null }> {
   const sql = await db();
-  const [row] = await sql<{ data: unknown; updated_at: Date }[]>`SELECT data, updated_at FROM profile WHERE id = 1`;
+  const [row] = await sql<{ data: unknown; updated_at: Date }[]>`SELECT data, updated_at FROM user_profiles WHERE user_id = ${userId}`;
   return { profile: normalize(row?.data), updated_at: row?.updated_at ?? null };
 }
 
-export async function saveProfile(p: Profile): Promise<void> {
+export async function saveProfile(userId: number, p: Profile): Promise<void> {
   const sql = await db();
   const data = normalize(p);
   await sql`
-    INSERT INTO profile (id, data, updated_at) VALUES (1, ${sql.json(data as never)}, now())
-    ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`;
+    INSERT INTO user_profiles (user_id, data, updated_at) VALUES (${userId}, ${sql.json(data as never)}, now())
+    ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`;
 }
 
 export function profileFromForm(form: FormData): Profile {

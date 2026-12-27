@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash, StatusBadge, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
+import { getOffer } from "@/lib/analytics";
+import { visibleCampaignIds } from "@/lib/jobs";
+import { ownerScope, requireUser } from "@/lib/users";
 import { getOfferContent } from "@/lib/offer-content";
 import { languageLabel } from "@/lib/conventions";
 import { countryName } from "@/lib/countries";
@@ -31,9 +34,12 @@ export default async function ContenuPage({
   params: Promise<{ jobId: string }>;
   searchParams: Promise<Record<string, string>>;
 }) {
+  const user = await requireUser();
   const { jobId } = await params;
   const id = decodeURIComponent(jobId);
   const sp = await searchParams;
+  const visible = await visibleCampaignIds(ownerScope(user));
+  if (visible && !(await getOffer(id, visible))) notFound();
   const row = await getOfferContent(id);
   if (!row) notFound();
   const d = row.data;
@@ -43,8 +49,8 @@ export default async function ContenuPage({
     <>
       <div className="page-head">
         <div>
-          <Link href="/contenus" className="small">
-            ← Contenu des offres
+          <Link href={visible ? `/candidatures/${encodeURIComponent(id)}` : "/contenus"} className="small">
+            ← {visible ? "Candidature" : "Contenu des offres"}
           </Link>
           <h1>{d?.title || row.title}</h1>
           <p className="muted">

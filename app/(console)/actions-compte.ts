@@ -1,0 +1,29 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { SESSION_COOKIE } from "@/lib/auth";
+import { PASSWORD_MIN, changePassword, deleteUser, requireUser, validPassword, verifyOwnPassword } from "@/lib/users";
+
+function fail(msg: string): never {
+  redirect(`/compte?err=${encodeURIComponent(msg)}`);
+}
+
+export async function changePasswordAction(form: FormData) {
+  const user = await requireUser();
+  if (user.role === "admin") redirect("/");
+  const next = String(form.get("new_password") ?? "");
+  if (!(await verifyOwnPassword(user.id, String(form.get("password") ?? "")))) fail("Mot de passe actuel incorrect");
+  if (!validPassword(next)) fail(`Le nouveau mot de passe doit contenir au moins ${PASSWORD_MIN} caractères`);
+  await changePassword(user.id, next);
+  redirect(`/compte?ok=${encodeURIComponent("Mot de passe modifié. Vos autres appareils ont été déconnectés.")}`);
+}
+
+export async function deleteAccountAction(form: FormData) {
+  const user = await requireUser();
+  if (user.role === "admin") redirect("/");
+  if (!(await verifyOwnPassword(user.id, String(form.get("password") ?? "")))) fail("Mot de passe incorrect : le compte n'a pas été supprimé");
+  await deleteUser(user.id);
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/accueil");
+}

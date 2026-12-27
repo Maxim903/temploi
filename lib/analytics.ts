@@ -196,6 +196,8 @@ export interface OfferFilters {
   q?: string;
   country?: string;
   campaignId?: number | null;
+  /** Restreint aux offres vues par ces campagnes ; null ou absent = toutes (administrateur). */
+  campaignIds?: number[] | null;
   source?: string;
   since?: number;
   /** Restreint aux offres listées ("in") ou les exclut ("out"). */
@@ -205,10 +207,14 @@ export interface OfferFilters {
   scores?: { ids: string[]; values: number[] };
 }
 
+const IN_SCOPE = "(@scoped = 0 OR EXISTS (SELECT 1 FROM UNNEST(campaign_ids) AS cid WHERE cid IN UNNEST(@scope_ids)))";
+/** Le dernier mot-clé et la dernière campagne d'une offre peuvent être ceux d'un autre client : masqués hors administration. */
+const OWN_LABELS = "IF(@scoped = 0, keyword, NULL) AS keyword, IF(@scoped = 0, campaign_name, NULL) AS campaign_name";
+
 async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
   const rows = await query<OfferRow & { total: number }>(
     `SELECT job_id, title, employer_name, location, source_name, source_url, salary, salary_annual_min,
-       salary_annual_max, salary_currency, contract_type, time_ago, keyword, campaign_name, country_code, sightings,
+       salary_annual_max, salary_currency, contract_type, time_ago, ${OWN_LABELS}, country_code, sightings,
        days_seen, best_rank,
        FORMAT_TIMESTAMP('%FT%TZ', first_seen_at) AS first_seen_at,
        FORMAT_TIMESTAMP('%FT%TZ', last_seen_at) AS last_seen_at,
@@ -218,7 +224,8 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
        SELECT sid, sval FROM UNNEST(@score_ids) AS sid WITH OFFSET i
        JOIN UNNEST(@score_vals) AS sval WITH OFFSET j ON i = j
      ) sc ON sc.sid = job_id
-     WHERE (@campaign = 0 OR @campaign IN UNNEST(campaign_ids))
+     WHERE ${IN_SCOPE}
+       AND (@campaign = 0 OR @campaign IN UNNEST(campaign_ids))
        AND (@country = '' OR @country IN UNNEST(countries))
        AND (@q = '' OR STRPOS(LOWER(CONCAT(IFNULL(title, ''), ' ', IFNULL(employer_name, ''), ' ', IFNULL(location, ''))), LOWER(@q)) > 0)
        AND (@source = '' OR source_name = @source)
@@ -227,6 +234,8 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
      ORDER BY sc.sval IS NULL, sc.sval DESC, first_seen_at DESC, job_id
      LIMIT @limit OFFSET @offset`,
     {
+      scoped: f.campaignIds ? 1 : 0,
+      scope_ids: f.campaignIds ?? [],
       campaign: f.campaignId ?? 0,
       country: (f.country ?? "").toUpperCase(),
       q: f.q ?? "",
@@ -239,23 +248,25 @@ async function fetchOffers(f: OfferFilters, limit: number, offset: number) {
       limit,
       offset,
     },
-    { ids: ["STRING"], score_ids: ["STRING"], score_vals: ["INT64"] },
+    { scope_ids: ["INT64"], ids: ["STRING"], score_ids: ["STRING"], score_vals: ["INT64"] },
   );
   return { rows: rows.map(({ total: _t, ...r }) => r as OfferRow), total: Number(rows[0]?.total ?? 0) };
 }
 
 export const searchOffers = unstable_cache(fetchOffers, ["offers-v4"], CACHE);
 
-/** Une offre (dernier état connu), sans cache. */
-export async function getOffer(jobId: string): Promise<(OfferRow & { keywords: string[]; employer_url: string | null }) | null> {
+/** Une offre (dernier état connu), sans cache. `campaignIds` : voir OfferFilters. */
+export async function getOffer(jobId: string, campaignIds: number[] | null = null): Promise<(OfferRow & { keywords: string[]; employer_url: string | null }) | null> {
   const rows = await query<OfferRow & { keywords: string[]; employer_url: string | null }>(
     `SELECT job_id, title, employer_name, employer_url, location, source_name, source_url, salary, salary_annual_min,
-       salary_annual_max, salary_currency, contract_type, time_ago, keyword, keywords, campaign_name, country_code,
+       salary_annual_max, salary_currency, contract_type, time_ago, ${OWN_LABELS},
+       IF(@scoped = 0, keywords, []) AS keywords, country_code,
        sightings, days_seen, best_rank,
        FORMAT_TIMESTAMP('%FT%TZ', first_seen_at) AS first_seen_at,
        FORMAT_TIMESTAMP('%FT%TZ', last_seen_at) AS last_seen_at
-     FROM ${ref("v_offers")} WHERE job_id = @id LIMIT 1`,
-    { id: jobId },
+     FROM ${ref("v_offers")} WHERE job_id = @id AND ${IN_SCOPE} LIMIT 1`,
+    { id: jobId, scoped: campaignIds ? 1 : 0, scope_ids: campaignIds ?? [] },
+    { scope_ids: ["INT64"] },
   );
   return rows[0] ?? null;
 }

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { BQ_CACHE_TAG } from "@/lib/analytics";
 import { safeEqual } from "@/lib/auth";
 import { launchDueCampaigns, syncPendingTasks } from "@/lib/jobs";
-import { purgeWaitlist } from "@/lib/waitlist";
+import { purgeAccounts } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,8 +15,8 @@ export async function GET(req: Request) {
   if (!secret || !safeEqual(auth, `Bearer ${secret}`)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const purged = await purgeWaitlist().catch((e) => {
-    console.error("Purge de la liste d'attente :", e);
+  const purged = await purgeAccounts().catch((e) => {
+    console.error("Purge des comptes :", e);
     return null;
   });
   const sync = await syncPendingTasks(40, 25_000);

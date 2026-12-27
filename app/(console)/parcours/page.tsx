@@ -1,14 +1,16 @@
 import { Flash, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { IDENTITY_FIELDS, SECTION_FIELDS, completeness, getProfile } from "@/lib/profile";
+import { requireUser } from "@/lib/users";
 import { importProfileAction, saveProfileAction } from "../actions-ai";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export default async function ParcoursPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  const user = await requireUser();
   const sp = await searchParams;
-  const { profile, updated_at } = await getProfile();
+  const { profile, updated_at } = await getProfile(user.id);
   const comp = completeness(profile);
 
   return (

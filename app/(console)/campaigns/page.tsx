@@ -6,10 +6,12 @@ import { listCampaigns } from "@/lib/jobs";
 import { SCHEDULE_LABELS } from "@/lib/types";
 import { countryName, inferCountry } from "@/lib/countries";
 import { healthCheckAction, launchCampaignAction, syncAction } from "../actions";
+import { requireAdmin } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
 export default async function CampaignsPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const campaigns = await listCampaigns();
   return (

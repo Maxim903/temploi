@@ -1,19 +1,22 @@
 import { Flash, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { countryName } from "@/lib/countries";
-import { BUDGETS, listWaitlist, publisher } from "@/lib/waitlist";
-import { removeFromWaitlistAction } from "../actions";
+import { BUDGETS, listUsers, publisher, requireAdmin } from "@/lib/users";
+import { deleteUserAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function WaitlistPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  await requireAdmin();
   const sp = await searchParams;
-  const rows = await listWaitlist();
+  const rows = await listUsers();
   return (
     <>
       <div className="page-head">
-        <h1>Liste d&apos;attente</h1>
-        <a href="/accueil" className="btn btn-sm">Voir la page publique</a>
+        <h1>Utilisateurs</h1>
+        <a href="/accueil" className="btn btn-sm">
+          Voir la page publique
+        </a>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
       {!publisher() && (
@@ -23,7 +26,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
       )}
       <section className="stats">
         <div className="stat">
-          <span className="stat-label">Inscrits</span>
+          <span className="stat-label">Comptes</span>
           <span className="stat-value">{rows.length}</span>
         </div>
         {BUDGETS.map((b) => (
@@ -35,24 +38,39 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
       </section>
       <section className="card">
         {rows.length === 0 ? (
-          <p className="muted">Aucune inscription pour le moment. Partagez l&apos;adresse de la page publique.</p>
+          <p className="muted">Aucun compte pour le moment. Partagez l&apos;adresse de la page publique.</p>
         ) : (
           <table className="table">
             <thead>
-              <tr><th>E-mail</th><th>Pays visé</th><th>Métier</th><th>Budget</th><th>Inscrit le</th><th /></tr>
+              <tr>
+                <th>Nom</th>
+                <th>E-mail</th>
+                <th>Pays visé</th>
+                <th>Métier</th>
+                <th>Budget</th>
+                <th>Inscrit le</th>
+                <th>Dernière connexion</th>
+                <th />
+              </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
+                  <td>
+                    {r.first_name} {r.last_name}
+                  </td>
                   <td>{r.email}</td>
                   <td>{countryName(r.country_code)}</td>
                   <td>{r.job ?? "—"}</td>
                   <td>{BUDGETS.find((b) => b.value === r.budget)?.label ?? "—"}</td>
                   <td>{fmtDate(r.created_at)}</td>
+                  <td>{fmtDate(r.last_login_at)}</td>
                   <td>
-                    <form action={removeFromWaitlistAction}>
+                    <form action={deleteUserAction}>
                       <input type="hidden" name="id" value={r.id} />
-                      <SubmitButton className="btn btn-sm btn-danger" confirm={`Supprimer ${r.email} ?`}>Supprimer</SubmitButton>
+                      <SubmitButton className="btn btn-sm btn-danger" confirm={`Supprimer le compte ${r.email} et toutes ses données ?`}>
+                        Supprimer
+                      </SubmitButton>
                     </form>
                   </td>
                 </tr>

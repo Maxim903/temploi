@@ -10,6 +10,8 @@ import { countryName } from "@/lib/countries";
 import { completeness, getProfile } from "@/lib/profile";
 import { analyzeOfferAction, fetchContentAction, generateApplicationAction } from "../../actions-ai";
 import { getAnalysis } from "@/lib/analysis";
+import { visibleCampaignIds } from "@/lib/jobs";
+import { ownerScope, requireUser } from "@/lib/users";
 import { AnalysisView } from "@/components/AnalysisView";
 
 export const dynamic = "force-dynamic";
@@ -22,15 +24,16 @@ export default async function CandidaturePage({
   params: Promise<{ jobId: string }>;
   searchParams: Promise<Record<string, string>>;
 }) {
+  const user = await requireUser();
   const { jobId } = await params;
   const id = decodeURIComponent(jobId);
   const sp = await searchParams;
   const [offer, content, app, { profile }, analysis] = await Promise.all([
-    getOffer(id),
+    visibleCampaignIds(ownerScope(user)).then((ids) => getOffer(id, ids)),
     getOfferContent(id),
-    getApplication(id),
-    getProfile(),
-    getAnalysis(id),
+    getApplication(user.id, id),
+    getProfile(user.id),
+    getAnalysis(user.id, id),
   ]);
   if (!offer) notFound();
   const enc = encodeURIComponent(id);

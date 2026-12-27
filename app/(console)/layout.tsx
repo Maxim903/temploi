@@ -1,35 +1,58 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { currentUser } from "@/lib/users";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Temploi — Console Google Jobs",
-  description: "Pilotage des requêtes Google Jobs DataForSEO et tableau de bord des offres",
+  title: "Temploi",
+  description: "Recherche d'offres et candidatures",
   robots: { index: false },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+const CLIENT_NAV = [
+  ["/recherche", "Recherche"],
+  ["/candidatures", "Candidatures"],
+  ["/parcours", "Mon parcours"],
+];
+const ADMIN_NAV = [
+  ["/", "Tableau de bord"],
+  ["/campaigns", "Campagnes"],
+  ["/runs", "Exécutions"],
+  ["/jobs", "Offres"],
+  ["/recherche", "Recherche"],
+  ["/candidatures", "Candidatures"],
+  ["/contenus", "Contenu des offres"],
+  ["/parcours", "Base de parcours"],
+  ["/utilisateurs", "Utilisateurs"],
+];
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const user = await currentUser();
+  const nav = !user ? [] : user.role === "admin" ? ADMIN_NAV : CLIENT_NAV;
   return (
     <html lang="fr">
       <body>
         <header className="topbar">
-          <Link href="/" className="brand">
-            Temploi <span>· Google Jobs</span>
+          <Link href={user?.role === "user" ? "/recherche" : "/"} className="brand" prefetch={false}>
+            Temploi {user?.role === "admin" && <span>· Google Jobs</span>}
           </Link>
           <nav>
-            <Link href="/">Tableau de bord</Link>
-            <Link href="/campaigns">Campagnes</Link>
-            <Link href="/runs">Exécutions</Link>
-            <Link href="/jobs">Offres</Link>
-            <Link href="/recherche">Recherche</Link>
-            <Link href="/candidatures">Candidatures</Link>
-            <Link href="/contenus">Contenu des offres</Link>
-            <Link href="/parcours">Base de parcours</Link>
-            <Link href="/inscriptions">Liste d'attente</Link>
+            {nav.map(([href, label]) => (
+              <Link key={href} href={href}>
+                {label}
+              </Link>
+            ))}
           </nav>
-          <form action="/api/logout" method="post">
-            <button className="btn btn-ghost btn-sm">Déconnexion</button>
-          </form>
+          {user?.role === "user" && (
+            <Link href="/compte" className="btn btn-ghost btn-sm">
+              {user.first_name} {user.last_name}
+            </Link>
+          )}
+          {user && (
+            <form action="/api/logout" method="post">
+              <button className="btn btn-ghost btn-sm">Déconnexion</button>
+            </form>
+          )}
         </header>
         <main>{children}</main>
       </body>

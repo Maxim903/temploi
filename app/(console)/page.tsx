@@ -8,6 +8,7 @@ import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
 import { getOpsKpi, listRuns } from "@/lib/stats";
 import { refreshAnalyticsAction } from "./actions";
+import { requireAdmin } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ const nf = new Intl.NumberFormat("fr-FR");
 const usd = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const campaignId = sp.campaign ? Number(sp.campaign) : 0;
   const days = [7, 30, 90, 365].includes(Number(sp.days)) ? Number(sp.days) : 30;

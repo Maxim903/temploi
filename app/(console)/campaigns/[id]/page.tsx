@@ -6,6 +6,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { getCampaign } from "@/lib/jobs";
 import { listRuns } from "@/lib/stats";
 import { deleteCampaignAction, launchCampaignAction } from "../../actions";
+import { requireAdmin } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ export default async function CampaignPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string>>;
 }) {
+  await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const campaign = await getCampaign(Number(id));
   if (!campaign) notFound();

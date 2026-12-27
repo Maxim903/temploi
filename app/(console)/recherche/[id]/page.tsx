@@ -4,7 +4,8 @@ import { Flash, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { countryName } from "@/lib/countries";
 import { languageLabel } from "@/lib/conventions";
-import { getCampaign } from "@/lib/jobs";
+import { getCampaign, visibleCampaignIds } from "@/lib/jobs";
+import { ownerScope, requireUser } from "@/lib/users";
 import { getSearch, MODE_LABELS, rankedResults, type RankedOffer } from "@/lib/search";
 import { EMPLOYMENT_TYPES, SCHEDULE_LABELS } from "@/lib/types";
 import { syncAction } from "../../actions";
@@ -34,8 +35,10 @@ export default async function SearchPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string>>;
 }) {
+  const user = await requireUser();
+  const isAdmin = user.role === "admin";
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const s = await getSearch(Number(id));
+  const s = await getSearch(user.id, Number(id));
   if (!s) notFound();
   const campaign = s.campaign_id ? await getCampaign(s.campaign_id) : null;
 
@@ -47,7 +50,7 @@ export default async function SearchPage({
   let results: Awaited<ReturnType<typeof rankedResults>> = { rows: [], scanned: 0 };
   let error: string | null = null;
   try {
-    results = await rankedResults(s, { scope, minScore, since });
+    results = await rankedResults(s, { scope, minScore, since, campaignIds: await visibleCampaignIds(ownerScope(user)) });
   } catch (e) {
     error = (e as Error).message;
   }
@@ -84,7 +87,7 @@ export default async function SearchPage({
           )}
           <form action={deleteSearchAction}>
             <input type="hidden" name="id" value={s.id} />
-            <SubmitButton className="btn btn-sm btn-ghost" confirm="Supprimer cette recherche ? (la campagne et les offres sont conservées)">
+            <SubmitButton className="btn btn-sm btn-ghost" confirm="Supprimer cette recherche ? (les offres sont conservées)">
               Supprimer
             </SubmitButton>
           </form>
@@ -150,18 +153,20 @@ export default async function SearchPage({
             <div className="grid-2">
               <label>
                 Profondeur (offres par requête)
-                <input name="depth" type="number" min={10} max={200} step={10} defaultValue={campaign?.depth ?? 20} />
+                <input name="depth" type="number" min={10} max={isAdmin ? 200 : 50} step={10} defaultValue={campaign?.depth ?? 20} />
               </label>
-              <label>
-                Planification
-                <select name="schedule" defaultValue={campaign?.schedule ?? "manual"}>
-                  {Object.entries(SCHEDULE_LABELS).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {isAdmin && (
+                <label>
+                  Planification
+                  <select name="schedule" defaultValue={campaign?.schedule ?? "manual"}>
+                    {Object.entries(SCHEDULE_LABELS).map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <fieldset className="form-row">
               {EMPLOYMENT_TYPES.map((t) => (
@@ -171,10 +176,10 @@ export default async function SearchPage({
                 </label>
               ))}
             </fieldset>
-            <SubmitButton className="btn btn-primary" pendingText="Lancement…" confirm="Lancer ces requêtes DataForSEO ?">
+            <SubmitButton className="btn btn-primary" pendingText="Lancement…" confirm={isAdmin ? "Lancer ces requêtes DataForSEO ?" : undefined}>
               {campaign ? "Mettre à jour et relancer" : "Lancer la collecte"}
             </SubmitButton>
-            {campaign && (
+            {campaign && isAdmin && (
               <p className="muted small">
                 Campagne liée : <Link href={`/campaigns/${campaign.id}`}>{campaign.name}</Link> (dernier lancement {fmtDate(campaign.last_run_at)})
               </p>
@@ -186,7 +191,7 @@ export default async function SearchPage({
       <form className="filters card">
         <select name="scope" defaultValue={scope} aria-label="Périmètre">
           {s.campaign_id && <option value="search">Offres collectées par cette recherche</option>}
-          <option value="all">Toutes les offres collectées ({countryName(s.country_code)})</option>
+          <option value="all">{isAdmin ? "Toutes les offres collectées" : "Toutes mes offres"} ({countryName(s.country_code)})</option>
         </select>
         <select name="min" defaultValue={String(minScore)} aria-label="Score minimum">
           <option value="0">Tous les scores</option>

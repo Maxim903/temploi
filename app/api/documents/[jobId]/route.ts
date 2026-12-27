@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApplication } from "@/lib/applications";
+import { currentUser } from "@/lib/users";
 import { getProfile } from "@/lib/profile";
 import { renderCvHtml, renderLetterHtml } from "@/lib/render/html";
 import { renderCvDocx, renderLetterDocx } from "@/lib/render/docx";
@@ -20,15 +21,17 @@ function fileName(...parts: (string | null | undefined)[]) {
 
 /** GET /api/documents/:jobId?doc=cv|letter&format=html|docx */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { jobId } = await params;
   const id = decodeURIComponent(jobId);
   const kind = req.nextUrl.searchParams.get("doc") === "letter" ? "letter" : "cv";
   const format = req.nextUrl.searchParams.get("format") === "docx" ? "docx" : "html";
 
-  const app = await getApplication(id);
+  const app = await getApplication(user.id, id);
   if (!app?.doc) return NextResponse.json({ error: "Aucun document généré pour cette offre" }, { status: 404 });
   const doc = app.doc;
-  const { profile } = await getProfile();
+  const { profile } = await getProfile(user.id);
   const employer = doc.letter.recipient_lines[0] ?? "";
   const base =
     kind === "cv"

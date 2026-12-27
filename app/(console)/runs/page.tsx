@@ -3,6 +3,7 @@ import { Flash, StatusBadge, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { listRuns, listTasks } from "@/lib/stats";
 import { collectTaskAction, syncAction } from "../actions";
+import { requireAdmin } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ function gcsLink(uri: string | null, label = "JSON") {
 }
 
 export default async function RunsPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const selected = sp.id ? Number(sp.id) : null;
   const [runs, tasks] = await Promise.all([listRuns(null, 100), selected ? listTasks(selected) : Promise.resolve([])]);

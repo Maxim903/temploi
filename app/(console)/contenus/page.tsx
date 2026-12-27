@@ -3,11 +3,13 @@ import { Flash, StatusBadge, fmtDate } from "@/components/Flash";
 import { contentStats, listOfferContents } from "@/lib/offer-content";
 import { DOMAINS, languageLabel } from "@/lib/conventions";
 import { countryName } from "@/lib/countries";
+import { requireAdmin } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export default async function ContenusPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const filters = { q: sp.q || "", domain: sp.domain || "", status: sp.status || "", country: (sp.country || "").toUpperCase() };
   const [rows, stats] = await Promise.all([listOfferContents(filters, 200), contentStats()]);

@@ -21,6 +21,7 @@ import { getCountry, inferCountry } from "../lib/countries";
 import { getUserData } from "../lib/dataforseo";
 import { checkBucket } from "../lib/storage";
 import { checkBigQuery, ensureBigQuery, ref } from "../lib/bigquery";
+import { ADMIN_ID } from "../lib/db";
 import { backfillBigQuery, createCampaign, launchCampaign, launchDueCampaigns, listCampaigns, syncPendingTasks } from "../lib/jobs";
 
 const { positionals, values } = parseArgs({
@@ -68,7 +69,7 @@ async function main() {
         if (!keywords.length) throw new Error("Indiquez un id de campagne ou au moins un --keyword");
         const locationCode = values["location-code"] ? Number(values["location-code"]) : null;
         const country = (values.country ?? inferCountry(values.location, locationCode) ?? "FR").toUpperCase();
-        id = await createCampaign({
+        id = await createCampaign(ADMIN_ID, {
           name: values.name ?? `CLI : ${keywords.join(", ").slice(0, 60)}`,
           keywords,
           country_code: country,

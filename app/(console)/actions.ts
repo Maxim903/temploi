@@ -15,7 +15,7 @@ import { checkBucket } from "@/lib/storage";
 import { ensureSchema } from "@/lib/db";
 import { checkBigQuery } from "@/lib/bigquery";
 import { checkLlm } from "@/lib/llm";
-import { removeFromWaitlist } from "@/lib/waitlist";
+import { deleteUser, ownerScope, requireAdmin, requireUser } from "@/lib/users";
 import { BQ_CACHE_TAG } from "@/lib/analytics";
 import type { CampaignInput, Schedule } from "@/lib/types";
 import { getCountry, inferCountry } from "@/lib/countries";
@@ -57,6 +57,7 @@ function flash(path: string, kind: "ok" | "err", msg: string): never {
 }
 
 export async function saveCampaignAction(form: FormData) {
+  const admin = await requireAdmin();
   const id = Number(form.get("id") ?? 0);
   const input = parseCampaign(form);
   if (!input.keywords.length) flash(id ? `/campaigns/${id}` : "/campaigns", "err", "Au moins un mot-clé est requis");
@@ -65,7 +66,7 @@ export async function saveCampaignAction(form: FormData) {
     revalidatePath("/campaigns");
     flash(`/campaigns/${id}`, "ok", "Campagne enregistrée");
   }
-  const newId = await createCampaign(input);
+  const newId = await createCampaign(admin.id, input);
   revalidatePath("/campaigns");
   if (form.get("launch") === "1") {
     let msg: string;
@@ -81,12 +82,14 @@ export async function saveCampaignAction(form: FormData) {
 }
 
 export async function deleteCampaignAction(form: FormData) {
+  await requireAdmin();
   await deleteCampaign(Number(form.get("id")));
   revalidatePath("/campaigns");
   flash("/campaigns", "ok", "Campagne supprimée");
 }
 
 export async function launchCampaignAction(form: FormData) {
+  await requireAdmin();
   const id = Number(form.get("id"));
   const back = String(form.get("back") ?? `/campaigns/${id}`);
   let msg: string;
@@ -101,10 +104,12 @@ export async function launchCampaignAction(form: FormData) {
 }
 
 export async function syncAction(form: FormData) {
-  const back = String(form.get("back") ?? "/runs");
+  const user = await requireUser();
+  const to = String(form.get("back") ?? "");
+  const back = /^\/(?![/\\])/.test(to) ? to : "/recherche";
   let msg: string;
   try {
-    const s = await syncPendingTasks(40, 45_000);
+    const s = await syncPendingTasks(40, 45_000, ownerScope(user));
     if (s.done) revalidateTag(BQ_CACHE_TAG);
     msg = `${s.checked} tâche(s) vérifiée(s) : ${s.done} collectée(s), ${s.pending} en attente, ${s.errors} erreur(s), ${s.items} offre(s) indexée(s)`;
     if (s.messages.length) msg += ` — ${s.messages.slice(0, 3).join(" ; ")}`;
@@ -116,6 +121,7 @@ export async function syncAction(form: FormData) {
 }
 
 export async function collectTaskAction(form: FormData) {
+  await requireAdmin();
   const id = String(form.get("id"));
   const back = String(form.get("back") ?? "/runs");
   let msg: string;
@@ -131,6 +137,7 @@ export async function collectTaskAction(form: FormData) {
 }
 
 export async function healthCheckAction() {
+  await requireAdmin();
   const parts: string[] = [];
   let ok = true;
   try {
@@ -161,13 +168,15 @@ export async function healthCheckAction() {
 }
 
 export async function refreshAnalyticsAction(form: FormData) {
+  await requireAdmin();
   revalidateTag(BQ_CACHE_TAG);
   const back = String(form.get("back") ?? "/");
   redirect(back.startsWith("/") ? back : "/");
 }
 
-export async function removeFromWaitlistAction(form: FormData) {
-  await removeFromWaitlist(Number(form.get("id")));
-  revalidatePath("/inscriptions");
-  flash("/inscriptions", "ok", "Inscription supprimée");
+export async function deleteUserAction(form: FormData) {
+  await requireAdmin();
+  await deleteUser(Number(form.get("id")));
+  revalidatePath("/utilisateurs");
+  flash("/utilisateurs", "ok", "Compte et données supprimés");
 }

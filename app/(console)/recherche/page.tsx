@@ -4,15 +4,17 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { COUNTRIES, countryName } from "@/lib/countries";
 import { LANGUAGES } from "@/lib/conventions";
 import { listSearches, MODE_LABELS, profileSearchDefaults } from "@/lib/search";
+import { requireUser } from "@/lib/users";
 import { createSearchAction } from "../actions-ai";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export default async function RecherchePage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  const user = await requireUser();
   const sp = await searchParams;
   const mode = sp.mode === "title" ? "title" : "skills";
-  const [defaults, searches] = await Promise.all([profileSearchDefaults(), listSearches()]);
+  const [defaults, searches] = await Promise.all([profileSearchDefaults(user.id), listSearches(user.id)]);
   const defaultCountry = (sp.country || "FR").toUpperCase();
 
   return (
@@ -161,7 +163,13 @@ export default async function RecherchePage({ searchParams }: { searchParams: Pr
                   {s.location_name && <div className="muted small">{s.location_name}</div>}
                 </td>
                 <td className="num">{s.plan.queries.length}</td>
-                <td>{s.campaign_id ? <Link href={`/campaigns/${s.campaign_id}`}>campagne #{s.campaign_id}</Link> : <span className="muted">pas encore lancée</span>}</td>
+                <td>{!s.campaign_id ? (
+                    <span className="muted">pas encore lancée</span>
+                  ) : user.role === "admin" ? (
+                    <Link href={`/campaigns/${s.campaign_id}`}>campagne #{s.campaign_id}</Link>
+                  ) : (
+                    "lancée"
+                  )}</td>
                 <td>{fmtDate(s.created_at)}</td>
               </tr>
             ))}

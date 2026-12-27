@@ -8,6 +8,7 @@ import { allAnalysisScores, getAnalysisScores } from "@/lib/analysis";
 import { DOMAINS } from "@/lib/conventions";
 import { countryName } from "@/lib/countries";
 import { listCampaigns } from "@/lib/jobs";
+import { ownerScope, requireUser } from "@/lib/users";
 import { fetchContentAction, fetchContentsBulkAction, generateApplicationAction } from "../actions-ai";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,8 @@ function idFilter(include: string[][], exclude: string[][]): Pick<OfferFilters, 
 }
 
 export default async function CandidaturesPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  const user = await requireUser();
+  const scope = ownerScope(user);
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
   const domain = sp.domain || "";
@@ -37,32 +40,33 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
   const include: string[][] = [];
   const exclude: string[][] = [];
   if (domain) include.push(await jobIdsWhere({ domain }));
-  if (state === "docs") include.push(await applicationJobIds());
-  if (state === "nodocs") exclude.push(await applicationJobIds());
+  if (state === "docs") include.push(await applicationJobIds(user.id));
+  if (state === "nodocs") exclude.push(await applicationJobIds(user.id));
   if (state === "content") include.push(await jobIdsWhere({ withContent: true }));
   if (state === "nocontent") exclude.push(await jobIdsWhere({ withContent: true }));
 
   const sort = sp.sort === "recent" ? "recent" : "score";
+  const campaigns = await listCampaigns(scope);
   const filters: OfferFilters = {
+    campaignIds: scope === null ? null : campaigns.map((c) => c.id),
     q: sp.q || "",
     country: (sp.country || "").toUpperCase(),
     campaignId: sp.campaign ? Number(sp.campaign) : 0,
     since: sp.since ? Number(sp.since) : 0,
     ...idFilter(include, exclude),
-    ...(sort === "score" ? { scores: await allAnalysisScores() } : {}),
+    ...(sort === "score" ? { scores: await allAnalysisScores(user.id) } : {}),
   };
 
-  const campaigns = await listCampaigns();
   let data: Awaited<ReturnType<typeof searchOffers>> = { rows: [], total: 0 };
   let dataCountries: string[] = [];
   let error: string | null = null;
   try {
-    [data, dataCountries] = await Promise.all([searchOffers(filters, PAGE, (page - 1) * PAGE), listDataCountries()]);
+    [data, dataCountries] = await Promise.all([searchOffers(filters, PAGE, (page - 1) * PAGE), scope === null ? listDataCountries() : []]);
   } catch (e) {
     error = (e as Error).message;
   }
   const ids = data.rows.map((r) => r.job_id);
-  const [contents, apps, scores] = await Promise.all([getOfferContents(ids), getApplications(ids), getAnalysisScores(ids)]);
+  const [contents, apps, scores] = await Promise.all([getOfferContents(ids), getApplications(user.id, ids), getAnalysisScores(user.id, ids)]);
   const withoutContent = data.rows.filter((r) => contents.get(r.job_id)?.status !== "done").map((r) => r.job_id);
 
   const qs = (extra: Record<string, string | number>) => {
@@ -117,8 +121,8 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
             <option key={d}>{d}</option>
           ))}
         </select>
-        <select name="campaign" defaultValue={sp.campaign ?? ""} aria-label="Campagne">
-          <option value="">Toutes les campagnes</option>
+        <select name="campaign" defaultValue={sp.campaign ?? ""} aria-label="Recherche">
+          <option value="">{scope === null ? "Toutes les campagnes" : "Toutes mes recherches"}</option>
           {campaigns.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -243,7 +247,7 @@ export default async function CandidaturesPage({ searchParams }: { searchParams:
             {data.rows.length === 0 && (
               <tr>
                 <td colSpan={7} className="muted">
-                  Aucune offre
+                  {campaigns.length ? "Aucune offre" : <>Aucune offre pour l&apos;instant : <Link href="/recherche">lancez une recherche</Link>.</>}
                 </td>
               </tr>
             )}

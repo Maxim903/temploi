@@ -1,27 +1,31 @@
 import { CountrySheet } from "@/components/CountrySheet";
 import { COUNTRIES } from "@/lib/countries";
-import { BUDGETS, publisher } from "@/lib/waitlist";
+import { BUDGETS, PASSWORD_MAX, PASSWORD_MIN, publisher } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
 const ERRORS: Record<string, string> = {
+  nom: "Indiquez votre prénom et votre nom.",
   email: "Cette adresse e-mail n'est pas valide. Vérifiez-la, puis recommencez.",
-  accord: "Cochez la case d'accord pour que nous puissions vous écrire.",
-  erreur: "L'inscription n'a pas été enregistrée. Réessayez dans quelques minutes.",
+  motdepasse: `Choisissez un mot de passe d'au moins ${PASSWORD_MIN} caractères.`,
+  accord: "Cochez la case d'accord pour créer votre compte.",
+  existe: "Un compte existe déjà avec cette adresse. Connectez-vous.",
+  sature: "Trop d'inscriptions en ce moment. Réessayez dans une heure.",
+  technique: "Le compte n'a pas été créé. Réessayez dans quelques minutes.",
 };
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
-  const { inscription } = await searchParams;
+  const { erreur } = await searchParams;
   const open = publisher() !== null;
   const countries = [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name, "fr"));
-  const error = ERRORS[inscription ?? ""];
+  const error = ERRORS[erreur ?? ""];
 
   return (
     <>
       <div className="hero">
         <header className="site-head wrap">
           <a href="/accueil" className="logo">Temploi</a>
-          <a href="#inscription">Liste d&apos;attente</a>
+          <a href="/connexion">Se connecter</a>
         </header>
         <main className="wrap hero-grid">
           <div>
@@ -30,8 +34,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               Temploi trouve des offres dans {COUNTRIES.length} pays, puis adapte votre CV et votre lettre à l&apos;annonce et aux
               usages du pays.
             </p>
-            <a className="cta" href="#inscription">Rejoindre la liste d&apos;attente</a>
-            <p className="soon">Le service est en préparation. L&apos;inscription est gratuite et n&apos;engage à rien.</p>
+            <a className="cta" href="#inscription">Créer un compte</a>
+            <p className="soon">Gratuit pendant le lancement, dans la limite d&apos;un quota quotidien.</p>
           </div>
           <CountrySheet />
         </main>
@@ -65,21 +69,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <section className="offer">
         <div className="wrap offer-grid">
           <div>
-            <h2>Les offres seront gratuites</h2>
-            <p>Chercher, consulter les offres et accéder à l&apos;annonce d&apos;origine ne vous coûtera rien.</p>
+            <h2>Les offres resteront gratuites</h2>
+            <p>Chercher, consulter les offres et accéder à l&apos;annonce d&apos;origine ne vous coûte rien.</p>
           </div>
           <div>
             <h2>Les outils de candidature seront payants</h2>
             <p>
-              CV, lettre, analyse de l&apos;annonce et préparation d&apos;entretien. Le prix n&apos;est pas fixé : dites-nous le vôtre
-              ci-dessous.
+              CV, lettre, analyse de l&apos;annonce et préparation d&apos;entretien. Ils sont gratuits pendant le lancement. Le prix n&apos;est pas
+              fixé : dites-nous le vôtre ci-dessous.
             </p>
           </div>
         </div>
       </section>
 
       <section className="wrap split">
-        <h2>Les {COUNTRIES.length} pays prévus</h2>
+        <h2>Les {COUNTRIES.length} pays couverts</h2>
         <div>
           <p className="countries">{countries.map((c) => c.name).join(", ")}.</p>
           <p className="quiet">Le nombre d&apos;offres varie beaucoup d&apos;un pays à l&apos;autre.</p>
@@ -89,19 +93,34 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <section className="join" id="inscription">
         <div className="wrap split">
           <div>
-            <h2>Rejoindre la liste d&apos;attente</h2>
-            <p>Nous vous écrirons à l&apos;ouverture du service. Seule l&apos;adresse e-mail est obligatoire.</p>
+            <h2>Créer un compte</h2>
+            <p>
+              Votre parcours, vos recherches et vos candidatures restent dans votre espace personnel. Déjà inscrit ?{" "}
+              <a href="/connexion">Se connecter</a>
+            </p>
           </div>
-          {inscription === "ok" ? (
-            <p className="notice" role="status">Votre inscription est enregistrée. Nous vous écrirons à l&apos;ouverture.</p>
-          ) : !open ? (
+          {!open ? (
             <p className="notice">Les inscriptions ne sont pas encore ouvertes. Revenez bientôt.</p>
           ) : (
-            <form action="/api/inscription" method="post">
+            <form action="/api/compte" method="post" className="account-form">
               {error && <p className="notice notice-err" role="alert">{error}</p>}
+              <div className="pair">
+                <label>
+                  Prénom
+                  <input name="first_name" autoComplete="given-name" maxLength={80} required />
+                </label>
+                <label>
+                  Nom
+                  <input name="last_name" autoComplete="family-name" maxLength={80} required />
+                </label>
+              </div>
               <label>
                 Adresse e-mail
                 <input type="email" name="email" autoComplete="email" maxLength={254} required />
+              </label>
+              <label>
+                Mot de passe ({PASSWORD_MIN} caractères minimum)
+                <input type="password" name="password" autoComplete="new-password" minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} required />
               </label>
               <label>
                 Pays visé (facultatif)
@@ -127,11 +146,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <label className="check">
                 <input type="checkbox" name="accord" required />
                 <span>
-                  J&apos;accepte que Temploi conserve ces informations pour m&apos;informer de l&apos;ouverture.{" "}
-                  <a href="/confidentialite">Confidentialité</a>
+                  J&apos;accepte que Temploi utilise mes données pour chercher des offres et rédiger mes candidatures, y compris
+                  avec une IA. <a href="/confidentialite">Confidentialité</a>
                 </span>
               </label>
-              <button className="cta">Rejoindre la liste d&apos;attente</button>
+              <button className="cta">Créer un compte</button>
             </form>
           )}
         </div>

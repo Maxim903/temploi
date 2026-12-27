@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "./lib/auth";
 
-const PUBLIC_API = ["/api/login", "/api/connexion", "/api/compte", "/api/cron", "/api/dataforseo/pingback"];
+const PUBLIC_API = ["/api/login", "/api/connexion", "/api/compte", "/api/confirmation", "/api/mot-de-passe-oublie", "/api/reinitialisation", "/api/cron", "/api/dataforseo/pingback"];
 /** Pages publiques en lecture seule : aucun POST, donc aucune action serveur ne peut y être appelée. */
-const PUBLIC_PAGES = ["/accueil", "/connexion", "/confidentialite", "/login"];
+const PUBLIC_PAGES = ["/accueil", "/connexion", "/confirmer", "/mot-de-passe-oublie", "/reinitialiser", "/confidentialite", "/login"];
 
 /**
  * Oriente les visiteurs sans session. Ce n'est qu'un premier filtre : le cookie n'est pas vérifié ici,

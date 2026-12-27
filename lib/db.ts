@@ -49,6 +49,18 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id);
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+
+-- Liens envoyés par e-mail, à usage unique ; seule l'empreinte du jeton est stockée
+CREATE TABLE IF NOT EXISTS email_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL CHECK (kind IN ('verify', 'reset')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_tokens_user_idx ON email_tokens(user_id);
+
 CREATE TABLE IF NOT EXISTS login_failures (
   email      TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()

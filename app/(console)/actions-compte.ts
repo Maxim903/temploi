@@ -3,10 +3,24 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE } from "@/lib/auth";
-import { PASSWORD_MIN, changePassword, deleteUser, requireUser, validPassword, verifyOwnPassword } from "@/lib/users";
+import { PASSWORD_MIN, changePassword, deleteUser, requestVerification, requireUser, validPassword, verifyOwnPassword } from "@/lib/users";
 
 function fail(msg: string): never {
   redirect(`/compte?err=${encodeURIComponent(msg)}`);
+}
+
+export async function resendVerificationAction() {
+  const user = await requireUser();
+  if (user.verified || !user.email) redirect("/compte");
+  let sent: boolean;
+  try {
+    sent = await requestVerification(user.id, user.email);
+  } catch (e) {
+    console.error("E-mail de confirmation :", e);
+    fail("L'e-mail n'a pas pu être envoyé. Réessayez dans quelques minutes.");
+  }
+  if (!sent) fail("Plusieurs liens ont déjà été envoyés. Regardez vos courriers indésirables ou réessayez dans une heure.");
+  redirect(`/compte?ok=${encodeURIComponent(`Lien envoyé à ${user.email}`)}`);
 }
 
 export async function changePasswordAction(form: FormData) {

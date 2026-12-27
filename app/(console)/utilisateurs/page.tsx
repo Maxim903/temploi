@@ -1,7 +1,7 @@
 import { Flash, fmtDate } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { countryName } from "@/lib/countries";
-import { BUDGETS, listUsers, publisher, requireAdmin } from "@/lib/users";
+import { BUDGETS, listUsers, missingSignupConfig, requireAdmin } from "@/lib/users";
 import { deleteUserAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +10,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   await requireAdmin();
   const sp = await searchParams;
   const rows = await listUsers();
+  const missing = missingSignupConfig();
   return (
     <>
       <div className="page-head">
@@ -19,9 +20,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </a>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
-      {!publisher() && (
+      {missing.length > 0 && (
         <p className="flash flash-warn">
-          Inscriptions fermées : renseignez les variables LEGAL_NAME et LEGAL_EMAIL, affichées sur la page de confidentialité.
+          Inscriptions fermées : renseignez {missing.join(", ")} dans les variables d&apos;environnement.
         </p>
       )}
       <section className="stats">
@@ -59,7 +60,10 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   <td>
                     {r.first_name} {r.last_name}
                   </td>
-                  <td>{r.email}</td>
+                  <td>
+                    {r.email}
+                    {!r.verified && <div className="muted small">adresse non confirmée</div>}
+                  </td>
                   <td>{countryName(r.country_code)}</td>
                   <td>{r.job ?? "—"}</td>
                   <td>{BUDGETS.find((b) => b.value === r.budget)?.label ?? "—"}</td>

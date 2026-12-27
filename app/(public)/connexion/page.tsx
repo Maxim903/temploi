@@ -9,6 +9,11 @@ const ERRORS: Record<string, string> = {
   technique: "La connexion n'a pas abouti. Réessayez dans quelques minutes.",
 };
 
+const INFOS: Record<string, string> = {
+  confirme: "Votre adresse est confirmée. Connectez-vous.",
+  motdepasse: "Votre mot de passe est changé. Connectez-vous.",
+};
+
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const sp = await searchParams;
   const error = ERRORS[sp.erreur ?? ""];
@@ -21,6 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <main className="wrap prose">
         <h1>Se connecter</h1>
         <form action="/api/connexion" method="post" className="account-form">
+          {INFOS[sp.info ?? ""] && <p role="status">{INFOS[sp.info]}</p>}
           {error && <p className="notice notice-err" role="alert">{error}</p>}
           <input type="hidden" name="next" value={sp.next ?? ""} />
           <label>
@@ -32,6 +38,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <input type="password" name="password" autoComplete="current-password" maxLength={200} required />
           </label>
           <button className="cta">Se connecter</button>
+          <a href="/mot-de-passe-oublie">Mot de passe oublié ?</a>
         </form>
       </main>
     </>

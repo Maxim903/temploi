@@ -1,12 +1,12 @@
-import { NextResponse } from "next/server";
-import { openSession, parseEmail, publisher, signup, validPassword } from "@/lib/users";
+import { NextResponse, after } from "next/server";
+import { openSession, missingSignupConfig, parseEmail, requestVerification, signup, validPassword } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
 /** Création de compte depuis la page publique. */
 export async function POST(req: Request) {
   const back = (e: string) => NextResponse.redirect(new URL(`/accueil?erreur=${e}#inscription`, req.url), 303);
-  if (!publisher()) return back("fermee");
+  if (missingSignupConfig().length) return back("fermee");
   const form = await req.formData().catch(() => null);
   if (!form) return back("technique");
   const get = (k: string, max = 120) => String(form.get(k) ?? "").trim().slice(0, max);
@@ -22,7 +22,9 @@ export async function POST(req: Request) {
   try {
     const r = await signup({ email, password, first, last, country: get("country"), job: get("job"), budget: get("budget") });
     if ("error" in r) return back(r.error);
-    const res = NextResponse.redirect(new URL("/parcours?ok=" + encodeURIComponent("Bienvenue ! Commencez par importer votre CV ou remplir votre parcours."), req.url), 303);
+    // en cas d'échec, le bandeau de l'espace client permet de redemander le lien
+    after(() => requestVerification(r.id, email).catch((e) => console.error("E-mail de confirmation :", e)));
+    const res = NextResponse.redirect(new URL("/parcours?ok=" + encodeURIComponent("Bienvenue ! Nous vous avons envoyé un lien pour confirmer votre adresse."), req.url), 303);
     await openSession(res, r.id);
     return res;
   } catch (e) {

@@ -19,6 +19,7 @@ function globalFactor(): number {
 /** Réserve `units` ; lève une erreur lisible si un plafond est atteint. Sans effet pour l'administrateur. */
 export async function consume(user: User, kind: QuotaKind, units = 1): Promise<void> {
   if (user.role === "admin") return;
+  if (!user.verified) throw new Error("Confirmez d'abord votre adresse avec le lien reçu par e-mail");
   const { perDay, label } = QUOTAS[kind];
   const sql = await db();
   await sql.begin(async (tx) => {

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { INACTIVITY_MONTHS, publisher } from "@/lib/users";
+import { INACTIVITY_MONTHS, UNVERIFIED_DAYS, publisher } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Confidentialité et mentions légales : Temploi" };
@@ -40,13 +40,15 @@ export default function PrivacyPage() {
         <p>
           Votre parcours et vos critères sont transmis à un service d&apos;IA ({process.env.LLM_PROVIDER === "claude" ? "Anthropic" : "Google Gemini"})
           pour préparer les recherches, les analyses et les documents. Vos requêtes de recherche, sans votre nom, sont transmises à
-          DataForSEO et conservées avec les offres trouvées chez Google Cloud. L&apos;hébergeur du site et celui de la base de
+          DataForSEO et conservées avec les offres trouvées chez Google Cloud. Votre adresse e-mail est transmise à Resend pour l&apos;envoi des
+          messages liés à votre compte. L&apos;hébergeur du site et celui de la base de
           données stockent les informations de votre compte. Certains de ces prestataires se trouvent hors de l&apos;Union européenne.
         </p>
         <h2>Durée de conservation</h2>
         <p>
           Vous pouvez supprimer votre compte à tout moment depuis la page « Mon compte » : vos données sont alors effacées. Un compte
-          sans connexion pendant {INACTIVITY_MONTHS} mois est supprimé automatiquement. Les requêtes de recherche déjà enregistrées
+          sans connexion pendant {INACTIVITY_MONTHS} mois est supprimé automatiquement, de même qu&apos;un compte dont
+          l&apos;adresse n&apos;est pas confirmée sous {UNVERIFIED_DAYS} jours. Les requêtes de recherche déjà enregistrées
           avec les offres sont conservées sans lien avec votre identité.
         </p>
         <h2>Vos droits</h2>

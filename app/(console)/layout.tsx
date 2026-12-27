@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { currentUser } from "@/lib/users";
+import { resendVerificationAction } from "./actions-compte";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -54,7 +56,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </form>
           )}
         </header>
-        <main>{children}</main>
+        <main>
+          {user && !user.verified && (
+            <form action={resendVerificationAction} className="flash flash-warn page-head">
+              <span>Confirmez votre adresse {user.email} avec le lien reçu par e-mail pour lancer des recherches et rédiger vos candidatures.</span>
+              <SubmitButton className="btn btn-sm" pendingText="Envoi…">
+                Renvoyer le lien
+              </SubmitButton>
+            </form>
+          )}
+          {children}
+        </main>
       </body>
     </html>
   );

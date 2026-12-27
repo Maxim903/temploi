@@ -1,6 +1,6 @@
 import { CountrySheet } from "@/components/CountrySheet";
 import { COUNTRIES } from "@/lib/countries";
-import { BUDGETS, PASSWORD_MAX, PASSWORD_MIN, publisher } from "@/lib/users";
+import { BUDGETS, PASSWORD_MAX, PASSWORD_MIN, missingSignupConfig } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ const ERRORS: Record<string, string> = {
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const { erreur } = await searchParams;
-  const open = publisher() !== null;
+  const open = missingSignupConfig().length === 0;
   const countries = [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name, "fr"));
   const error = ERRORS[erreur ?? ""];
 

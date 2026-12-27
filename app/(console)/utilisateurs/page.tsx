@@ -1,15 +1,17 @@
 import { Flash, fmtDate } from "@/components/Flash";
+import { LinkForm } from "@/components/LinkForm";
 import { SubmitButton } from "@/components/SubmitButton";
 import { countryName } from "@/lib/countries";
-import { BUDGETS, listUsers, missingSignupConfig, requireAdmin } from "@/lib/users";
+import { BUDGETS, listInvitations, listUsers, missingSignupConfig, requireAdmin } from "@/lib/users";
 import { deleteUserAction } from "../actions";
+import { cancelInvitationAction, inviteAction, resetLinkAction } from "../actions-compte";
 
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   await requireAdmin();
   const sp = await searchParams;
-  const rows = await listUsers();
+  const [rows, invitations] = await Promise.all([listUsers(), listInvitations()]);
   const missing = missingSignupConfig();
   return (
     <>
@@ -22,7 +24,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       <Flash ok={sp.ok} err={sp.err} />
       {missing.length > 0 && (
         <p className="flash flash-warn">
-          Inscriptions fermées : renseignez {missing.join(", ")} dans les variables d&apos;environnement.
+          Inscriptions publiques fermées : renseignez {missing.join(", ")} dans les variables d&apos;environnement.
+          {!missing.some((m) => m.startsWith("LEGAL_")) && " Les invitations fonctionnent déjà."}
         </p>
       )}
       <section className="stats">
@@ -38,8 +41,36 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         ))}
       </section>
       <section className="card">
+        <h2>Inviter une personne</h2>
+        <p className="muted">Vous envoyez le lien vous-même. Ses recherches et ses documents comptent dans vos dépenses, avec un plafond par jour.</p>
+        <LinkForm action={inviteAction} label="Créer un lien">
+          <input type="email" name="email" aria-label="Adresse e-mail de la personne" placeholder="Son adresse e-mail" maxLength={254} required className="grow" />
+        </LinkForm>
+        {invitations.length > 0 && (
+          <table className="table">
+            <thead>
+              <tr><th>Invitation en attente</th><th>Expire le</th><th /></tr>
+            </thead>
+            <tbody>
+              {invitations.map((i) => (
+                <tr key={i.email}>
+                  <td>{i.email}</td>
+                  <td>{fmtDate(i.expires_at)}</td>
+                  <td>
+                    <form action={cancelInvitationAction}>
+                      <input type="hidden" name="email" value={i.email} />
+                      <SubmitButton className="btn btn-sm">Annuler</SubmitButton>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <section className="card">
         {rows.length === 0 ? (
-          <p className="muted">Aucun compte pour le moment. Partagez l&apos;adresse de la page publique.</p>
+          <p className="muted">Aucun compte pour le moment. Invitez une première personne ci-dessus.</p>
         ) : (
           <table className="table">
             <thead>
@@ -70,6 +101,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   <td>{fmtDate(r.created_at)}</td>
                   <td>{fmtDate(r.last_login_at)}</td>
                   <td>
+                    <LinkForm action={resetLinkAction} label="Lien de mot de passe">
+                      <input type="hidden" name="id" value={r.id} />
+                    </LinkForm>
                     <form action={deleteUserAction}>
                       <input type="hidden" name="id" value={r.id} />
                       <SubmitButton className="btn btn-sm btn-danger" confirm={`Supprimer le compte ${r.email} et toutes ses données ?`}>

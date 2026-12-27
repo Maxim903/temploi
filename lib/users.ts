@@ -6,6 +6,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import type { ISql } from "postgres";
 import type { NextResponse } from "next/server";
 import { SESSION_COOKIE } from "./auth";
 import { ADMIN_ID, db } from "./db";
@@ -19,7 +20,8 @@ export const PASSWORD_MAX = 200;
 export const INACTIVITY_MONTHS = 24;
 /** Un compte dont l'adresse n'est pas confirmée est supprimé après ce délai. */
 export const UNVERIFIED_DAYS = 7;
-const MAX_EMAILS_PER_HOUR = 3; // par compte et par type de lien
+export const INVITATION_DAYS = 7;
+const MAX_EMAILS_PER_HOUR = 3; // par compte et par type de lien, transmis par l'administrateur compris
 const SESSION_DAYS = 30;
 const MAX_SIGNUPS_PER_HOUR = 30;
 const MAX_LOGIN_FAILURES = 10; // par adresse, sur 15 minutes
@@ -55,7 +57,7 @@ export function publisher(): { name: string; email: string; address: string } | 
   return name && email ? { name, email, address: process.env.LEGAL_ADDRESS?.trim() ?? "" } : null;
 }
 
-/** Variables à renseigner pour ouvrir les inscriptions ; vide = ouvertes. */
+/** Variables à renseigner pour ouvrir les inscriptions publiques (les invitations n'exigent que l'éditeur) ; vide = ouvertes. */
 export function missingSignupConfig(): string[] {
   return [...["LEGAL_NAME", "LEGAL_EMAIL"].filter((k) => !process.env[k]?.trim()), ...missingEmailConfig()];
 }
@@ -151,17 +153,74 @@ export async function signup(i: SignupInput): Promise<{ id: number } | { error: 
   const [{ n }] = await sql<{ n: number }[]>`
     SELECT count(*)::int AS n FROM users WHERE created_at > now() - interval '1 hour'`;
   if (n >= MAX_SIGNUPS_PER_HOUR) return { error: "sature" };
-  const country = getCountry(i.country);
+  const id = await insertUser(sql, i, await hashPassword(i.password), false);
+  if (id === null) return { error: "existe" };
+  await createProfile(id, i);
+  return { id };
+}
+
+async function insertUser(sql: ISql, i: SignupInput, hash: string, verified: boolean): Promise<number | null> {
   const [row] = await sql<{ id: number }[]>`
-    INSERT INTO users (email, password_hash, first_name, last_name, country_code, job, budget)
-    VALUES (${i.email}, ${await hashPassword(i.password)}, ${i.first}, ${i.last}, ${country?.code ?? null}, ${i.job || null},
-      ${BUDGETS.find((b) => b.value === i.budget)?.value ?? null})
+    INSERT INTO users (email, password_hash, first_name, last_name, country_code, job, budget, email_verified_at)
+    VALUES (${i.email}, ${hash}, ${i.first}, ${i.last}, ${getCountry(i.country)?.code ?? null}, ${i.job || null},
+      ${BUDGETS.find((b) => b.value === i.budget)?.value ?? null}, ${verified ? sql`now()` : null})
     ON CONFLICT (email) DO NOTHING RETURNING id`;
-  if (!row) return { error: "existe" };
+  return row?.id ?? null;
+}
+
+async function createProfile(userId: number, i: SignupInput): Promise<void> {
   const profile = emptyProfile();
   Object.assign(profile.identity, { full_name: `${i.first} ${i.last}`, email: i.email, headline: i.job });
-  await saveProfile(row.id, profile);
-  return { id: row.id };
+  await saveProfile(userId, profile);
+}
+
+// ------------------------------------------------------------------ invitations
+
+/** Crée une invitation, qui remplace la précédente pour la même adresse. null si un compte existe déjà. */
+export async function createInvitation(email: string): Promise<string | null> {
+  const sql = await db();
+  const [u] = await sql`SELECT 1 FROM users WHERE email = ${email}`;
+  if (u) return null;
+  const token = randomBytes(32).toString("base64url");
+  await sql`
+    INSERT INTO invitations (email, token_hash, expires_at)
+    VALUES (${email}, ${sha(token)}, now() + make_interval(days => ${INVITATION_DAYS}))
+    ON CONFLICT (email) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now(), expires_at = EXCLUDED.expires_at`;
+  return token;
+}
+
+/** Adresse invitée, ou null si le lien n'est plus valable. */
+export async function findInvitation(token: string): Promise<string | null> {
+  const sql = await db();
+  const [i] = await sql<{ email: string }[]>`SELECT email FROM invitations WHERE token_hash = ${sha(token)} AND expires_at > now()`;
+  return i?.email ?? null;
+}
+
+/** Crée le compte invité et consomme l'invitation. L'adresse vient de l'invitation : l'administrateur s'en porte garant. */
+export async function signupInvited(token: string, i: Omit<SignupInput, "email">): Promise<{ id: number } | { error: "existe" | "lien" }> {
+  if (!(await findInvitation(token))) return { error: "lien" };
+  const hash = await hashPassword(i.password);
+  const sql = await db();
+  const r = await sql.begin(async (tx) => {
+    const [inv] = await tx<{ email: string }[]>`
+      DELETE FROM invitations WHERE token_hash = ${sha(token)} AND expires_at > now() RETURNING email`;
+    if (!inv) return { error: "lien" as const };
+    const id = await insertUser(tx, { ...i, email: inv.email }, hash, true);
+    return id === null ? { error: "existe" as const } : { id, email: inv.email };
+  });
+  if ("error" in r) return r;
+  await createProfile(r.id, { ...i, email: r.email });
+  return { id: r.id };
+}
+
+export async function listInvitations(): Promise<{ email: string; expires_at: Date }[]> {
+  const sql = await db();
+  return sql<{ email: string; expires_at: Date }[]>`SELECT email, expires_at FROM invitations WHERE expires_at > now() ORDER BY created_at DESC`;
+}
+
+export async function cancelInvitation(email: string): Promise<void> {
+  const sql = await db();
+  await sql`DELETE FROM invitations WHERE email = ${email}`;
 }
 
 export async function login(email: string, password: string): Promise<{ id: number } | { error: "identifiants" | "bloque" }> {
@@ -230,8 +289,16 @@ export async function confirmEmail(token: string): Promise<boolean> {
   return true;
 }
 
+/** Lien de réinitialisation que l'administrateur transmet lui-même ; null si compte inconnu ou limite horaire atteinte. */
+export async function createResetLink(userId: number): Promise<string | null> {
+  const sql = await db();
+  const [u] = await sql`SELECT 1 FROM users WHERE id = ${userId} AND role = 'user'`;
+  return u ? createToken(userId, "reset") : null;
+}
+
 /** Envoie un lien de réinitialisation si le compte existe ; ne signale jamais son absence. */
 export async function requestReset(email: string): Promise<void> {
+  if (missingEmailConfig().length) return;
   const sql = await db();
   const [u] = await sql<{ id: number }[]>`SELECT id FROM users WHERE email = ${email} AND role = 'user'`;
   const token = u && (await createToken(u.id, "reset"));
@@ -290,6 +357,7 @@ export async function purgeAccounts(): Promise<number> {
   await sql`DELETE FROM sessions WHERE expires_at < now()`;
   await sql`DELETE FROM login_failures WHERE created_at < now() - interval '1 day'`;
   await sql`DELETE FROM email_tokens WHERE expires_at < now() - interval '1 day'`;
+  await sql`DELETE FROM invitations WHERE expires_at < now()`;
   await sql`DELETE FROM usage_events WHERE created_at < now() - interval '30 days'`;
   const res = await sql`
     DELETE FROM users WHERE role = 'user' AND (

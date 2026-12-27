@@ -3,7 +3,7 @@ import { SESSION_COOKIE } from "./lib/auth";
 
 const PUBLIC_API = ["/api/login", "/api/connexion", "/api/compte", "/api/confirmation", "/api/mot-de-passe-oublie", "/api/reinitialisation", "/api/cron", "/api/dataforseo/pingback"];
 /** Pages publiques en lecture seule : aucun POST, donc aucune action serveur ne peut y être appelée. */
-const PUBLIC_PAGES = ["/accueil", "/connexion", "/confirmer", "/mot-de-passe-oublie", "/reinitialiser", "/confidentialite", "/login"];
+const PUBLIC_PAGES = ["/accueil", "/connexion", "/invitation", "/confirmer", "/mot-de-passe-oublie", "/reinitialiser", "/confidentialite", "/login"];
 
 /** Appelés par des serveurs et protégés par un secret : pas de contrôle d'origine. */
 const MACHINE_API = ["/api/cron", "/api/dataforseo/pingback"];

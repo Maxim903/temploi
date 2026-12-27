@@ -236,3 +236,5 @@ ul.tight li { margin: 2px 0; }
 .score { font-weight: 600; font-variant-numeric: tabular-nums; }
 .score-hi { color: var(--ok); } .score-mid { color: var(--warn); } .score-lo { color: var(--err); }
 ol.tight { margin: 0 0 12px; padding-left: 18px; } ol.tight li { margin: 4px 0; }
+.link-form { display: grid; gap: 8px; margin-bottom: 8px; }
+.link-form input[readonly] { width: 100%; min-width: 220px; }

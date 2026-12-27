@@ -61,6 +61,14 @@ CREATE TABLE IF NOT EXISTS email_tokens (
 );
 CREATE INDEX IF NOT EXISTS email_tokens_user_idx ON email_tokens(user_id);
 
+-- Invitations créées par l'administrateur, qui transmet le lien lui-même ; supprimées à l'usage
+CREATE TABLE IF NOT EXISTS invitations (
+  email      TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS login_failures (
   email      TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()

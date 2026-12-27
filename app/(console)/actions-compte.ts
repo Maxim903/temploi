@@ -1,9 +1,14 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { LinkState } from "@/components/LinkForm";
 import { SESSION_COOKIE } from "@/lib/auth";
-import { PASSWORD_MIN, changePassword, deleteUser, requestVerification, requireUser, validPassword, verifyOwnPassword } from "@/lib/users";
+import {
+  INVITATION_DAYS, PASSWORD_MIN, cancelInvitation, changePassword, createInvitation, createResetLink, deleteUser, parseEmail, publisher,
+  requestVerification, requireAdmin, requireUser, validPassword, verifyOwnPassword,
+} from "@/lib/users";
 
 function fail(msg: string): never {
   redirect(`/compte?err=${encodeURIComponent(msg)}`);
@@ -40,4 +45,30 @@ export async function deleteAccountAction(form: FormData) {
   await deleteUser(user.id);
   (await cookies()).delete(SESSION_COOKIE);
   redirect("/accueil");
+}
+
+// ------------------------------------------------------------------ administration
+
+export async function inviteAction(_: LinkState, form: FormData): Promise<LinkState> {
+  await requireAdmin();
+  if (!publisher()) return { error: "Renseignez d'abord LEGAL_NAME et LEGAL_EMAIL dans les variables d'environnement." };
+  const email = parseEmail(String(form.get("email") ?? ""));
+  if (!email) return { error: "Cette adresse e-mail n'est pas valide." };
+  const token = await createInvitation(email);
+  if (!token) return { error: `Un compte existe déjà pour ${email}.` };
+  revalidatePath("/utilisateurs");
+  return { path: `/invitation?token=${token}`, note: `Copiez ce lien et envoyez-le à ${email}. Il sert une fois, pendant ${INVITATION_DAYS} jours, et ne sera plus affiché.` };
+}
+
+export async function cancelInvitationAction(form: FormData) {
+  await requireAdmin();
+  await cancelInvitation(String(form.get("email") ?? ""));
+  redirect(`/utilisateurs?ok=${encodeURIComponent("Invitation annulée")}`);
+}
+
+export async function resetLinkAction(_: LinkState, form: FormData): Promise<LinkState> {
+  await requireAdmin();
+  const token = await createResetLink(Number(form.get("id")));
+  if (!token) return { error: "Limite de 3 liens par heure atteinte pour ce compte." };
+  return { path: `/reinitialiser?token=${token}`, note: "À envoyer à cette personne. Valable 1 heure, une seule fois." };
 }

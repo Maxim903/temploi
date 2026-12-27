@@ -96,6 +96,7 @@ Pour comparer un même métier entre pays, créez une campagne par pays avec les
 - **Administrateur** : `/login` avec `ADMIN_PASSWORD`. Il voit la console et toutes les offres. Les données d'avant les comptes lui sont rattachées.
 - **Clients** : compte créé sur la page publique (nom, e-mail, mot de passe). Chacun n'accède qu'à son parcours, ses recherches, les offres
   trouvées par ses recherches et ses candidatures. Le contenu des annonces, public, est mis en commun pour ne pas payer deux fois sa récupération.
+- **Invitations** : depuis `/utilisateurs`, l'administrateur crée un lien (7 jours, usage unique) et le transmet lui-même, de même pour un mot de passe oublié. Exige seulement `LEGAL_NAME` et `LEGAL_EMAIL` ; ni domaine ni Resend.
 - **E-mails** : adresse à confirmer sous 7 jours (sans quoi aucune action facturée, puis suppression du compte) ; lien de réinitialisation valable 1 heure.
 - **Plafonds** par client et par 24 h : voir `lib/quota.ts`. Les collectes d'un client sont manuelles, 10 requêtes et 50 offres par requête au plus.
 - Toute nouvelle page, action serveur ou route d'API doit appeler `requireUser` / `requireAdmin` / `currentUser` (`lib/users.ts`) :
@@ -150,7 +151,7 @@ Copiez `.env.example` en `.env.local` et remplissez :
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Clé Google AI Studio (sinon compte de service GCP via `GEMINI_PROJECT` / `GEMINI_LOCATION`) ; modèle (défaut `gemini-3.8-flash`) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Seulement avec `LLM_PROVIDER=claude` |
 | `ADMIN_PASSWORD` | Connexion administrateur (désactivée sans cette variable) ; la changer ferme les sessions administrateur |
-| `LEGAL_NAME`, `LEGAL_EMAIL`, `LEGAL_ADDRESS` | Éditeur du site, **affichés publiquement**. Sans nom ni e-mail, la création de compte reste fermée. |
+| `LEGAL_NAME`, `LEGAL_EMAIL`, `LEGAL_ADDRESS` | Éditeur du site, **affichés publiquement**. Sans nom ni e-mail, la création de compte et les invitations restent fermées. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | E-mails de confirmation et de mot de passe oublié ([Resend](https://resend.com), domaine expéditeur vérifié). Avec `APP_URL`, obligatoires pour ouvrir les inscriptions. |
 | `QUOTA_GLOBAL_USERS` | Plafond de dépense : par 24 h, tous les clients réunis consomment au plus l'équivalent de N clients à leur plafond (défaut 10) |
 | `APP_URL`, `PINGBACK_SECRET` | URL publique + secret pour le pingback DataForSEO |

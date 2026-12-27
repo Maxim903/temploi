@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import { missingEmailConfig } from "@/lib/email";
+import { publisher } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Mot de passe oublié : Temploi", robots: { index: false } };
 
 export default async function ForgotPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const { envoye, erreur } = await searchParams;
+  const contact = publisher()?.email;
   return (
     <>
       <header className="site-head wrap">
@@ -13,7 +16,12 @@ export default async function ForgotPage({ searchParams }: { searchParams: Promi
       </header>
       <main className="wrap prose">
         <h1>Mot de passe oublié</h1>
-        {envoye ? (
+        {missingEmailConfig().length > 0 ? (
+          <p>
+            Le site n&apos;envoie pas encore d&apos;e-mails. Demandez un nouveau lien à la personne qui vous a donné accès
+            {contact && <>, ou écrivez à <a href={`mailto:${contact}`}>{contact}</a></>}.
+          </p>
+        ) : envoye ? (
           <p role="status">
             Si un compte existe avec cette adresse, un lien vient de lui être envoyé. Il est valable 1 heure. Pensez à regarder dans
             les courriers indésirables.

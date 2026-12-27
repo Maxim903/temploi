@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { INACTIVITY_MONTHS, UNVERIFIED_DAYS, publisher } from "@/lib/users";
+import { INACTIVITY_MONTHS, INVITATION_DAYS, UNVERIFIED_DAYS, publisher } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Confidentialité et mentions légales : Temploi" };
@@ -48,7 +48,8 @@ export default function PrivacyPage() {
         <p>
           Vous pouvez supprimer votre compte à tout moment depuis la page « Mon compte » : vos données sont alors effacées. Un compte
           sans connexion pendant {INACTIVITY_MONTHS} mois est supprimé automatiquement, de même qu&apos;un compte dont
-          l&apos;adresse n&apos;est pas confirmée sous {UNVERIFIED_DAYS} jours. Les requêtes de recherche déjà enregistrées
+          l&apos;adresse n&apos;est pas confirmée sous {UNVERIFIED_DAYS} jours. L&apos;adresse d&apos;une personne invitée qui ne crée pas de compte est
+          supprimée après l&apos;expiration de l&apos;invitation ({INVITATION_DAYS} jours). Les requêtes de recherche déjà enregistrées
           avec les offres sont conservées sans lien avec votre identité.
         </p>
         <h2>Vos droits</h2>

@@ -5,15 +5,34 @@ const PUBLIC_API = ["/api/login", "/api/connexion", "/api/compte", "/api/confirm
 /** Pages publiques en lecture seule : aucun POST, donc aucune action serveur ne peut y être appelée. */
 const PUBLIC_PAGES = ["/accueil", "/connexion", "/confirmer", "/mot-de-passe-oublie", "/reinitialiser", "/confidentialite", "/login"];
 
+/** Appelés par des serveurs et protégés par un secret : pas de contrôle d'origine. */
+const MACHINE_API = ["/api/cron", "/api/dataforseo/pingback"];
+
 /**
- * Oriente les visiteurs sans session. Ce n'est qu'un premier filtre : le cookie n'est pas vérifié ici,
+ * Formulaire envoyé depuis un autre site : il pourrait connecter le visiteur au compte d'un attaquant (CSRF de connexion),
+ * ce que SameSite n'empêche pas. Sans aucun des deux en-têtes, l'appel ne vient pas d'un navigateur.
+ */
+function crossSite(req: NextRequest): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site !== "same-origin" && site !== "none";
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  return !URL.canParse(origin) || new URL(origin).host !== host;
+}
+
+/**
+ * Refuse les envois venus d'un autre site, puis oriente les visiteurs sans session. L'orientation n'est qu'un premier filtre : le cookie n'est pas vérifié ici,
  * chaque page, action et route d'API contrôle la session et les droits (lib/users.ts).
  */
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  const readOnly = req.method === "GET" || req.method === "HEAD";
+  if (!readOnly && !MACHINE_API.includes(pathname) && crossSite(req)) {
+    return new NextResponse("Envoi refusé : il provient d'un autre site.", { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
   if (PUBLIC_API.includes(pathname)) return NextResponse.next();
 
-  const readOnly = req.method === "GET" || req.method === "HEAD";
   if (PUBLIC_PAGES.includes(pathname)) {
     return readOnly ? NextResponse.next() : new NextResponse(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   }

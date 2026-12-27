@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Confirmer mon adresse : Temploi", robots: { index: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Confirmer mon adresse : Temploi", robots: { index: false }, referrer: "same-origin" };
 
 /** Un bouton plutôt qu'une confirmation à l'ouverture : les antivirus de messagerie ouvrent les liens à l'avance. */
 export default async function ConfirmPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {

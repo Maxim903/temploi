@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Nouveau mot de passe : Temploi", robots: { index: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Nouveau mot de passe : Temploi", robots: { index: false }, referrer: "same-origin" };
 
 export default async function ResetPage({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const { token, erreur } = await searchParams;
